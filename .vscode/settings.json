@@ -1,3 +1,13 @@
 {
-    "cmake.sourceDirectory": "D:/RM_MaiLun/Chassis"
+    "cmake.sourceDirectory": [
+        "${workspaceFolder}/Chassis",
+        "${workspaceFolder}/Gimbal"
+    ],
+    "C_Cpp.intelliSenseEngine": "default",
+    "C_Cpp.default.compilerPath": "arm-none-eabi-gcc.exe",
+    "C_Cpp.default.intelliSenseMode": "windows-gcc-arm",
+    "C_Cpp.default.compileCommands": [
+        "${workspaceFolder}/Chassis/build/Debug/compile_commands.json",
+        "${workspaceFolder}/Gimbal/build/Debug/compile_commands.json"
+    ]
 }
