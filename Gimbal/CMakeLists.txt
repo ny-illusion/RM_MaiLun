@@ -58,6 +58,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/motor2006.c
     Core/Src/gimbal_attitude.c
     Core/Src/gimbal_pitch_control.c
+    Core/Src/gimbal_yaw_control.c
     Core/Src/gimbal_friction_wheels.c
 )
 

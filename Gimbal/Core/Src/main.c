@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file main.c
-  * @brief 初始化云台板，在主循环中转发遥控数据并更新摩擦轮和俯仰控制。
+  * @brief 初始化云台板，转发遥控数据并更新双轴云台、M2006 和摩擦轮。
   * @board 云台板
   * @vehicle_function 启动遥控输入、双轮 PWM 和 IMU 对地调平，并向底盘转发遥控通道。
   * @inputs 复位入口、外部时钟和各外设初始化结果。
@@ -35,6 +35,8 @@
 #include "gimbal_can_bus.h"
 #include "gimbal_attitude.h"
 #include "gimbal_pitch_control.h"
+#include "gimbal_yaw_control.h"
+#include "motor2006.h"
 #include "gimbal_friction_wheels.h"
 /* USER CODE END Includes */
 
@@ -78,6 +80,8 @@ static void update_gimbal(void)  // 项目函数，每毫秒最多复制一次�
     const bool enabled = gimbal_remote_is_enabled(&remote, last_update_ms);
 
     gimbal_can_forward_remote(&remote, last_update_ms);  // 每 10 ms 向底盘发送遥控通道与链路状态
+    gimbal_yaw_control_update(&remote, last_update_ms);
+    Motor2006_Update(&remote, last_update_ms);
     gimbal_friction_wheels_update(enabled);//摩擦轮启动
     update_sd_leds(enabled);
     gimbal_pitch_control_update(&remote, last_update_ms);  // 每 5 ms 采样姿态并计算电机电压

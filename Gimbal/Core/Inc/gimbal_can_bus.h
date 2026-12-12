@@ -1,9 +1,9 @@
 /**
  * @file gimbal_can_bus.h
- * @brief 云台板 CAN1 的电机反馈、电压发送和底盘遥控转发接口。
+ * @brief CAN1 连接 Yaw、M2006 和底盘，CAN2 连接 Pitch。
  * @board 云台板
- * @inputs 5 号 GM6020 编码器帧、俯仰电压给定和遥控快照。
- * @outputs 俯仰电机反馈、0x2FF 电压帧和 0x301 底盘遥控帧。
+ * @inputs 电机反馈、底盘角速度、电机给定和遥控快照。
+ * @outputs 两轴电压帧、M2006 电流帧和底盘遥控帧。
  */
 #ifndef GIMBAL_CAN_BUS_H
 #define GIMBAL_CAN_BUS_H
@@ -24,7 +24,21 @@ typedef struct
     uint32_t frame_count;  // 已收到的有效反馈帧数
 } PitchMotorFeedback;//pitch反馈
 
-void gimbal_can_start(void);  // 项目函数，开启 CAN1 和俯仰反馈中断
+typedef struct
+{
+    uint16_t encoder;
+    int16_t rpm;
+    uint32_t motor_ms;
+    bool motor_received;
+    float chassis_rpm;
+    uint32_t gyro_ms;
+    bool gyro_received;
+} YawFeedback;
+
+void gimbal_can_start(void);  // 启动 CAN1、CAN2 和对应的接收中断
+void gimbal_can_read_yaw(YawFeedback *feedback);
+bool gimbal_can_send_yaw_voltage(int16_t voltage);
+void gimbal_can_send_motor2006_current(int16_t current);
 bool gimbal_can_read_pitch(PitchMotorFeedback *feedback);  // 项目函数，复制最近一帧反馈，首次收帧前返回 false
 void gimbal_can_send_pitch_voltage(int16_t voltage);  // 项目函数，发送 5 号 GM6020 电压给定
 void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms);  // 项目函数，每 10 ms 尝试向底盘转发遥控

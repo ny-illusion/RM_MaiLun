@@ -116,7 +116,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)  // HAL 回调，项
 {
     if (htim->Instance == TIM6)
     {
-        ChassisApp_Run1ms();  // 项目函数，读取遥控和反馈，计算并下发四轮与 yaw 命令
+        ChassisApp_Run1ms();  // 项目函数，读取遥控和反馈，计算并下发四轮命令
     }
 }
 

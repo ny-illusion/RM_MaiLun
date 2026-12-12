@@ -1,14 +1,15 @@
 /**
  * @file motor2006.c
- * @brief 根据 SA 和实测转速控制 5 号 M2006 的起动与制动。
+ * @brief 根据 SA 和实测转速控制 7 号 M2006 的起动与制动。
  * @board 云台板
  * @vehicle_function SD 使能时，SA 运行档按目标转速驱动电机，退出运行档时主动制动。
- * @inputs SBUS 下标 6、SD 总使能和 C610 的 0x205 反馈。
+ * @inputs SBUS 下标 6、SD 总使能和 C610 的 0x207 反馈。
  * @outputs 有符号转矩电流给定，1000 对应 1 A。
  * @dependencies motor2006.h、遥控输入模块、STM32 HAL 和 CMSIS 中断接口。
- * @note 云台通过 0x302 把电流给定转发到底盘，底盘将其写入 0x1FF 的前两个字节。
+ * @note 每 10 ms 在云台板本地更新一次电流给定。
  */
 #include "motor2006.h"
+#include "gimbal_can_bus.h"
 
 #define SA_CHANNEL        6U     // SA 对应 CH7，即 SBUS 数组下标 6
 #define SA_ON_THRESHOLD   1400U  // SA 通道高于此值时进入运行档
@@ -33,7 +34,7 @@ static volatile struct
 
 void Motor2006_ReadFeedback(const uint8_t data[8])  // 项目函数，在 CAN1 接收中断中记录 C610 转速
 {
-    feedback.rpm = (int16_t)(((uint16_t)data[2] << 8) | data[3]);  // 0x205 的第 2、3 号字节是有符号转速，高字节在前
+    feedback.rpm = (int16_t)(((uint16_t)data[2] << 8) | data[3]);  // 有符号转速，高字节在前
     feedback.received_ms = HAL_GetTick();  // HAL 库，记录本帧到达时间
     feedback.seen = true;
 }
@@ -84,4 +85,12 @@ int16_t Motor2006_Current(const RC_SBUS_Snapshot *remote)  // 项目函数，根
         if ((request - limit_current(request)) * error <= 0.0f) integral = candidate;
     }
     return (int16_t)limit_current(proportional + integral);
+}
+
+void Motor2006_Update(const RC_SBUS_Snapshot *remote, uint32_t now_ms)
+{
+    static uint32_t last_update_ms;
+    if (now_ms - last_update_ms < 10U) return;
+    last_update_ms = now_ms;
+    gimbal_can_send_motor2006_current(Motor2006_Current(remote));
 }

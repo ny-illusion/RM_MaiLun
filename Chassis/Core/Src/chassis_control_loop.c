@@ -2,13 +2,14 @@
  * @file chassis_control_loop.c
  * @brief 协调底盘定时控制、IMU 零偏校准和反馈快照。
  * @board 底盘板
- * @vehicle_function 每个 TIM6 周期更新 SD 指示灯、车轮和 yaw 电机命令。
+ * @vehicle_function 每个 TIM6 周期更新 SD 指示灯和四轮电流命令。
  * @inputs 板间遥控快照、底盘角速度、yaw 编码器反馈和本机毫秒计数。
- * @outputs 底盘运动命令、四轮目标转速与 yaw 电机目标转速。
+ * @outputs 底盘运动命令和四轮目标转速。
  * @dependencies 遥控输入、运动控制、四轮运动学、电机驱动、GPIO 与 CMSIS 中断接口。
- * @note 红绿灯显示遥控总使能，车轮和 yaw 的驱动条件另行判断。
+ * @note 红绿灯显示遥控总使能，车轮的驱动条件另行判断。
  */
 #include "chassis_control_loop.h"
+#include "chassis_can_bus.h"
 #include "chassis_motion_control.h"
 #include "chassis_wheel_kinematics.h"
 #include "chassis_remote_communication.h"
@@ -24,8 +25,6 @@
 #define APP_IMU_BIAS_SAMPLES 200U  // 上电静止校零所需的成功采样数
 #define APP_YAW_FEEDBACK_AGE_MS 20U  // 稳向要求 IMU 和 yaw 反馈均在此时限内，单位 ms
 #define APP_RPM_TO_RAD_S 0.104719755f  // 将 rpm 换算为 rad/s 后积分底盘航向
-#define APP_YAW_HOLD_KP 12.0f  // 对地航向误差到转速的增益，单位 rpm/rad
-#define APP_YAW_HOLD_MAX_RPM 15.0f  // 松杆航向修正的最大转速，单位 rpm
 
 typedef struct
 {
@@ -82,45 +81,30 @@ void ChassisApp_Init(void)  // 项目函数，清零四轮控制状态并初始�
     update_sd_leds(0U);  // 等待第一帧有效遥控时显示红灯
 }
 
-typedef struct
+// 摇杆回中时记录车头应跟随的方向，之后仅扣除底盘自身转角。
+static float chassis_follow_hold_error(uint8_t holding, float relative_yaw_rad, float chassis_yaw_rpm)
 {
-    float target_rpm;
-    float hold_error_rad;
-} GimbalYawCommand;
-
-static GimbalYawCommand GimbalYawControl(float stick_target_rpm, float relative_yaw_rad,  // 项目函数，合成对地航向，计算 yaw 相对底盘的目标转速
-                                         float chassis_yaw_rpm, uint8_t stabilize_yaw)  // 项目函数，合成对地航向，计算 yaw 相对底盘的目标转速
-{
-    static float chassis_yaw_rad;
-    static float hold_yaw_rad;
-    static uint8_t gimbal_holding;
-    GimbalYawCommand command = {.target_rpm = stick_target_rpm};
-    if (!stabilize_yaw)
+    static uint8_t was_holding;
+    static float follow_heading_rad;
+    if (!holding)
     {
-        chassis_yaw_rad = 0.0f;
-        gimbal_holding = 0U;
-        return command;
+        was_holding = 0U;
+        return 0.0f;
     }
-    chassis_yaw_rad = ChassisControl_WrapAngle(  // 项目函数，将弧度折回 −π 至 +π
-        chassis_yaw_rad + chassis_yaw_rpm * APP_RPM_TO_RAD_S * CHASSIS_CONTROL_PERIOD_S);
-    const float gimbal_world_yaw_rad = chassis_yaw_rad + relative_yaw_rad;  // 底盘累计转角加编码器相对角，得到云台对地航向
-
-    const uint8_t stick_centered = (stick_target_rpm == 0.0f);
-    float world_target_rpm = GM6020_YAW_DIR * stick_target_rpm;
-    if (stick_centered)
+    if (!was_holding)
     {
-        if (!gimbal_holding) hold_yaw_rad = gimbal_world_yaw_rad;  // 摇杆回中时记下对地航向
-        command.hold_error_rad = ChassisControl_WrapAngle(hold_yaw_rad - gimbal_world_yaw_rad);  // 项目函数，将弧度折回 −π 至 +π
-        const float hold_rpm = APP_YAW_HOLD_KP * command.hold_error_rad;
-        world_target_rpm = fmaxf(-APP_YAW_HOLD_MAX_RPM, fminf(APP_YAW_HOLD_MAX_RPM, hold_rpm));  // C 数学库，将航向修正限制在 ±APP_YAW_HOLD_MAX_RPM
+        follow_heading_rad = relative_yaw_rad;
+        was_holding = 1U;
     }
-    gimbal_holding = stick_centered;
-
-    command.target_rpm = GM6020_YAW_DIR * (world_target_rpm - chassis_yaw_rpm);  // 扣除底盘实测角速度，得到 yaw 电机的相对目标转速
-    return command;
+    else
+    {
+        follow_heading_rad = ChassisControl_WrapAngle(
+            follow_heading_rad - chassis_yaw_rpm * APP_RPM_TO_RAD_S * CHASSIS_CONTROL_PERIOD_S);
+    }
+    return ChassisControl_WrapAngle(follow_heading_rad - relative_yaw_rad);
 }
 
-void ChassisApp_Run1ms(void)  // 项目函数，读取遥控和反馈，计算并下发四轮与 yaw 命令
+void ChassisApp_Run1ms(void)  // 项目函数，读取遥控和反馈，计算并下发四轮命令
 {
     float wheel_targets[CHASSIS_WHEEL_COUNT];
 
@@ -142,8 +126,8 @@ void ChassisApp_Run1ms(void)  // 项目函数，读取遥控和反馈，计算�
     ChassisInput input = ChassisRemote_Read(&remote_snapshot, now_ms);  // 项目函数，用板间遥控快照计算平移、yaw、SC 档位及 SD 使能
     update_sd_leds(input.enabled);  // 与云台一致，遥控有效且 SD 拨上亮绿灯
 
-    const uint8_t yaw_feedback_fresh = gyro.valid && feedback.valid &&  // 陀螺仪和 yaw 编码器都需在 20 ms 内更新
-                                       (uint32_t)(now_ms - gyro.last_update_ms) <= APP_YAW_FEEDBACK_AGE_MS &&
+    const uint8_t gyro_fresh = gyro.valid && now_ms - gyro.last_update_ms <= APP_YAW_FEEDBACK_AGE_MS;
+    const uint8_t yaw_feedback_fresh = gyro_fresh && feedback.valid &&
                                        (uint32_t)(now_ms - feedback.last_update_ms) <= APP_YAW_FEEDBACK_AGE_MS;
     if ((input.use_gimbal && !yaw_feedback_fresh) ||
         (input.spin != CHASSIS_SPIN_OFF && !input.use_gimbal))
@@ -151,15 +135,13 @@ void ChassisApp_Run1ms(void)  // 项目函数，读取遥控和反馈，计算�
         input.enabled = 0U;
     }
 
-    const uint8_t stabilize_yaw = input.enabled && input.use_gimbal;
-    const GimbalYawCommand gimbal = GimbalYawControl(  // 项目函数，合成对地航向，计算 yaw 相对底盘的目标转速
-        input.yaw_target_rpm, feedback.relative_yaw_rad, gyro.yaw_rpm, stabilize_yaw);
-    input.gimbal_hold_error_rad = gimbal.hold_error_rad;
+    const uint8_t holding = input.enabled && input.use_gimbal && input.yaw_target_rpm == 0.0f;
+    input.gimbal_hold_error_rad = chassis_follow_hold_error(
+        holding, feedback.relative_yaw_rad, gyro.yaw_rpm);
 
     ChassisControl_Step(&input, &feedback, now_ms, &chassis_command);  // 项目函数，根据使能、SC 和云台方向计算底盘的三轴命令
     const uint8_t drive_enabled = (chassis_command.mode != CHASSIS_ZERO_FORCE);
     ChassisControl_Mix(&chassis_command, APP_ROTOR_RPM_LIMIT, wheel_targets);  // 项目函数，分配四轮目标转速，超限时四轮同比缩放
     ChassisMotor_Update(wheel_targets, drive_enabled, CHASSIS_CONTROL_PERIOD_S);  // 项目函数，用速度 PI 计算四轮电流并发送 0x200
-    const uint8_t speed_brake = !stabilize_yaw && input.yaw_target_rpm == 0.0f;  // 退出稳向且目标转速为零时使用比例制动
-    GM6020_Update(gimbal.target_rpm, drive_enabled, CHASSIS_CONTROL_PERIOD_S, speed_brake);  // 项目函数，以 yaw 相对目标转速计算 0x1FF 电压命令
+    if (gyro_fresh) chassis_can_send_gyro(gyro.yaw_rpm, gyro.last_update_ms);
 }

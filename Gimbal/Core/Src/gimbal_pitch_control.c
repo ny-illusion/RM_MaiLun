@@ -4,7 +4,7 @@
  * @board 云台板
  * @vehicle_function 在 SD 使能期间用 CH2 控制俯仰角，松杆回到对地水平。
  * @inputs 对地俯仰角和角速度、编码器反馈、遥控状态。
- * @outputs CAN1 标准帧 0x2FF 的 5 号 GM6020 电压给定。
+ * @outputs CAN2 标准帧 0x2FF 的 5 号 GM6020 电压给定。
  * @dependencies gimbal_attitude.h、gimbal_can_bus.h、gimbal_remote_input.h、STM32F4 HAL。
  * @note 主循环每隔至少 5 ms 采样。收到首帧电机反馈后，只有遥控与反馈均有效且 SD 使能才输出闭环给定。
  */
