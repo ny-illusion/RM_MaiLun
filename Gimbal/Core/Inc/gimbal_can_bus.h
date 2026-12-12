@@ -41,7 +41,7 @@ bool gimbal_can_send_yaw_voltage(int16_t voltage);
 void gimbal_can_send_motor2006_current(int16_t current);
 bool gimbal_can_read_pitch(PitchMotorFeedback *feedback);  // 项目函数，复制最近一帧反馈，首次收帧前返回 false
 void gimbal_can_send_pitch_voltage(int16_t voltage);  // 项目函数，发送 5 号 GM6020 电压给定
-void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms);  // 项目函数，每 10 ms 尝试向底盘转发遥控
+void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms, bool yaw_ready);
 
 extern volatile PitchMotorFeedback pitch_motor_feedback;  // CAN 中断写入，主循环用 gimbal_can_read_pitch 复制整帧
 extern volatile int16_t pitch_can_voltage;  // 最近成功提交到 CAN 邮箱的俯仰给定值

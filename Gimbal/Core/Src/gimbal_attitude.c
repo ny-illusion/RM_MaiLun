@@ -1,10 +1,10 @@
 /**
  * @file gimbal_attitude.c
- * @brief 轮询 BMI088 并用加速度计和陀螺仪估计对地俯仰角。
+ * @brief 轮询 BMI088，解算俯仰角和对地相对航向。
  * @board 云台板
- * @vehicle_function 为俯仰闭环提供角度和角速度反馈。
+ * @vehicle_function 为 Pitch 和 Yaw 提供同一时刻的角度和角速度反馈。
  * @inputs BMI088 三轴加速度、三轴角速度和实际采样间隔。
- * @outputs 对地俯仰角、俯仰角速度和有效标志。
+ * @outputs 两轴角度、角速度、采样时刻和有效标志。
  * @dependencies spi.h、STM32F4 HAL、C 数学库。
  * @note 板子随俯仰轴一起转动，按板载 X 轴对应机械俯仰轴换算。
  */
@@ -21,7 +21,6 @@
 #define BMI088_ACCEL_1G_COUNTS (32768.0f / 3.0f)  // 加速度计量程 ±3 g
 #define BMI088_GYRO_DPS_PER_COUNT (2000.0f / 32768.0f)  // 陀螺仪量程 ±2000 °/s
 #define IMU_CALIBRATION_SAMPLES 200U  // 5 ms 轮询时需要约 1 秒静止样本
-#define IMU_MAX_SAMPLE_GAP_MS 25U  // 采样超过此间隔时，重新用重力方向初始化姿态
 #define IMU_ACCEL_CORRECTION_S 0.5f  // 加速度计校正重力方向的时间常数
 #define DEG_PER_RAD 57.2957795f  // 每弧度对应的角度数
 
@@ -123,7 +122,7 @@ static float length_squared(const float axes[3])  // 向量长度的平方，用
 static bool imu_calibrate_gyro(const float gyro[3], bool near_gravity, uint32_t elapsed_ms)  // 项目函数，累计静止样本估计陀螺仪零偏
 {
     if (gyro_calibration.samples >= IMU_CALIBRATION_SAMPLES) return true;
-    if (!near_gravity || elapsed_ms > IMU_MAX_SAMPLE_GAP_MS || length_squared(gyro) > 3.0f * 3.0f)
+    if (!near_gravity || elapsed_ms > GIMBAL_IMU_TIMEOUT_MS || length_squared(gyro) > 3.0f * 3.0f)
     {
         gyro_calibration = (GyroCalibration){0};  // 移动或采样超时，清除计数和三轴零偏
         return false;
@@ -135,7 +134,7 @@ static bool imu_calibrate_gyro(const float gyro[3], bool near_gravity, uint32_t 
     return gyro_calibration.samples == IMU_CALIBRATION_SAMPLES;
 }
 
-bool gimbal_attitude_update(uint32_t elapsed_ms)  // 项目函数，更新对地俯仰角并返回本次姿态是否有效
+bool gimbal_attitude_update(uint32_t sample_ms, uint32_t elapsed_ms)
 {
     const bool was_ready = gimbal_attitude.valid;
     gimbal_attitude.valid = false;  // 本轮成功解算后再将姿态标为有效
@@ -146,11 +145,12 @@ bool gimbal_attitude_update(uint32_t elapsed_ms)  // 项目函数，更新对地
     const bool near_gravity = accel_sq >= 0.85f * 0.85f && accel_sq <= 1.15f * 1.15f;  // 合加速度接近 1 g 时才用来修正重力方向
     // 项目函数，合角速度不超过 3 °/s 且合加速度接近 1 g 时累计校准样本。
     if (!imu_calibrate_gyro(imu_sample.gyro_dps, near_gravity, elapsed_ms)) return false;
+    if (elapsed_ms > GIMBAL_IMU_TIMEOUT_MS) return false;
     float gyro[3];  // 姿态积分使用扣除零偏后的角速度
     for (unsigned axis = 0; axis < 3U; ++axis)
         gyro[axis] = imu_sample.gyro_dps[axis] - gyro_calibration.bias_dps[axis];
 
-    if (!was_ready || elapsed_ms > IMU_MAX_SAMPLE_GAP_MS)
+    if (!was_ready)
     {
         if (!near_gravity) return false;  // 初次有效采样或恢复采样时，用静态加速度建立重力参考
         memcpy(up_vector, imu_sample.accel_g, sizeof(up_vector));
@@ -177,10 +177,22 @@ bool gimbal_attitude_update(uint32_t elapsed_ms)  // 项目函数，更新对地
     for (unsigned axis = 0; axis < 3U; ++axis) up_vector[axis] /= magnitude;
 
     // 按安装方向将板载 (X, Y, Z) 换到云台坐标 (−Y, X, Z)。
-    const float horizontal_component = sqrtf(up_vector[0] * up_vector[0] + up_vector[2] * up_vector[2]);
-    if (horizontal_component < 0.10f) return false;  // 接近俯仰 ±90° 时，欧拉角速度换算失去可靠参考
+    const float horizontal_sq = up_vector[0] * up_vector[0] + up_vector[2] * up_vector[2];
+    if (!isfinite(horizontal_sq) || horizontal_sq < 0.01f) return false;
+    const float horizontal_component = sqrtf(horizontal_sq);
     gimbal_attitude.pitch_deg = atan2f(up_vector[1], horizontal_component) * DEG_PER_RAD;  // 板载 Y 方向的重力分量换算为物理俯仰角
     gimbal_attitude.pitch_rate_dps = (gyro[0] * up_vector[2] - gyro[2] * up_vector[0]) / horizontal_component;  // 补偿侧倾
+
+    // 机头沿板载 -Y。将机头在水平面上的方位变化换算为航向角速度。
+    const float yaw_rate = (gyro[0] * up_vector[0] + gyro[2] * up_vector[2]) / horizontal_sq;
+    if (was_ready)
+    {
+        // 每个新样本只积分一次，首次有效和失效恢复时跳过缺失区间。
+        const float delta_deg = 0.5f * (gimbal_attitude.yaw_rate_dps + yaw_rate) * elapsed_ms * 0.001f;
+        gimbal_attitude.yaw_deg = remainderf(gimbal_attitude.yaw_deg + delta_deg, 360.0f);
+    }
+    gimbal_attitude.yaw_rate_dps = yaw_rate;
+    gimbal_attitude.sample_ms = sample_ms;
     gimbal_attitude.valid = true;
     return true;
 }

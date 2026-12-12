@@ -22,5 +22,6 @@ typedef struct
     uint32_t frame_count;  // 已接收的格式正确的帧数，包括遥控标记失控的帧
     uint8_t valid;  // 已经收到格式正确的帧，仍需结合 failsafe 与帧龄判断
     uint8_t failsafe;  // 源遥控丢帧、失控或被发送端判为过期
+    uint8_t yaw_unavailable;  // 0x301 D7 bit1，旧版发送端的保留位为零
 } RC_SBUS_Snapshot;
 #endif

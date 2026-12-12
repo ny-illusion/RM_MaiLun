@@ -24,7 +24,6 @@
 #define APP_IMU_YAW_DIR 1.0f  // 使 IMU 的正方向与底盘逆时针 yaw 一致
 #define APP_IMU_BIAS_SAMPLES 200U  // 上电静止校零所需的成功采样数
 #define APP_YAW_FEEDBACK_AGE_MS 20U  // 稳向要求 IMU 和 yaw 反馈均在此时限内，单位 ms
-#define APP_RPM_TO_RAD_S 0.104719755f  // 将 rpm 换算为 rad/s 后积分底盘航向
 
 typedef struct
 {
@@ -81,29 +80,6 @@ void ChassisApp_Init(void)  // 项目函数，清零四轮控制状态并初始�
     update_sd_leds(0U);  // 等待第一帧有效遥控时显示红灯
 }
 
-// 摇杆回中时记录车头应跟随的方向，之后仅扣除底盘自身转角。
-static float chassis_follow_hold_error(uint8_t holding, float relative_yaw_rad, float chassis_yaw_rpm)
-{
-    static uint8_t was_holding;
-    static float follow_heading_rad;
-    if (!holding)
-    {
-        was_holding = 0U;
-        return 0.0f;
-    }
-    if (!was_holding)
-    {
-        follow_heading_rad = relative_yaw_rad;
-        was_holding = 1U;
-    }
-    else
-    {
-        follow_heading_rad = ChassisControl_WrapAngle(
-            follow_heading_rad - chassis_yaw_rpm * APP_RPM_TO_RAD_S * CHASSIS_CONTROL_PERIOD_S);
-    }
-    return ChassisControl_WrapAngle(follow_heading_rad - relative_yaw_rad);
-}
-
 void ChassisApp_Run1ms(void)  // 项目函数，读取遥控和反馈，计算并下发四轮命令
 {
     float wheel_targets[CHASSIS_WHEEL_COUNT];
@@ -129,19 +105,16 @@ void ChassisApp_Run1ms(void)  // 项目函数，读取遥控和反馈，计算�
     const uint8_t gyro_fresh = gyro.valid && now_ms - gyro.last_update_ms <= APP_YAW_FEEDBACK_AGE_MS;
     const uint8_t yaw_feedback_fresh = gyro_fresh && feedback.valid &&
                                        (uint32_t)(now_ms - feedback.last_update_ms) <= APP_YAW_FEEDBACK_AGE_MS;
-    if ((input.use_gimbal && !yaw_feedback_fresh) ||
+    if ((input.use_gimbal && (!yaw_feedback_fresh || remote_snapshot.yaw_unavailable)) ||
         (input.spin != CHASSIS_SPIN_OFF && !input.use_gimbal))
     {
         input.enabled = 0U;
     }
 
-    const uint8_t holding = input.enabled && input.use_gimbal && input.yaw_target_rpm == 0.0f;
-    input.gimbal_hold_error_rad = chassis_follow_hold_error(
-        holding, feedback.relative_yaw_rad, gyro.yaw_rpm);
-
     ChassisControl_Step(&input, &feedback, now_ms, &chassis_command);  // 项目函数，根据使能、SC 和云台方向计算底盘的三轴命令
     const uint8_t drive_enabled = (chassis_command.mode != CHASSIS_ZERO_FORCE);
     ChassisControl_Mix(&chassis_command, APP_ROTOR_RPM_LIMIT, wheel_targets);  // 项目函数，分配四轮目标转速，超限时四轮同比缩放
     ChassisMotor_Update(wheel_targets, drive_enabled, CHASSIS_CONTROL_PERIOD_S);  // 项目函数，用速度 PI 计算四轮电流并发送 0x200
+    // 等待云台校准期间也要上报角速度，云台收到后才能闭合稳向环。
     if (gyro_fresh) chassis_can_send_gyro(gyro.yaw_rpm, gyro.last_update_ms);
 }

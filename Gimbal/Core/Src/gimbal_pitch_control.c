@@ -20,13 +20,11 @@
 
 typedef struct
 {
-    uint32_t period_ms;        // 两次俯仰控制之间的最短间隔，单位 ms
     uint32_t feedback_max_ms;  // 控制间隔和编码器反馈帧龄共用的上限，单位 ms
     float gravity_ramp_s;      // 使能后重力补偿从零升到设定值的时间，单位 s
 } PitchTimingConfig;
 
 static const PitchTimingConfig pitch_timing = {
-    .period_ms = 5U,
     .feedback_max_ms = 20U,
     .gravity_ramp_s = 0.5f,
 };
@@ -109,20 +107,15 @@ static int16_t calculate_pitch_voltage(uint16_t encoder, uint32_t elapsed_ms, bo
     return (int16_t)output;
 }
 
-void gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t sample_ms)
+void gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t elapsed_ms)
 {
-    static uint32_t last_sample_ms;
-    const uint32_t elapsed_ms = sample_ms - last_sample_ms;
-    if (elapsed_ms < pitch_timing.period_ms) return;
-    last_sample_ms = sample_ms;
-
-    // SD 关闭时仍采样 IMU。收到电机首帧后，才能按编码器行程计算可用电压。
-    const bool attitude_valid = gimbal_attitude_update(elapsed_ms);//俯仰更新是否有效
     PitchMotorFeedback motor;
     if (!gimbal_can_read_pitch(&motor)) return;
 
     const uint32_t now_ms = HAL_GetTick();  // SPI 采样可能耗时，用当前时间判断遥控和电机反馈是否过期
-    const bool feedback_valid = attitude_valid && elapsed_ms <= pitch_timing.feedback_max_ms &&
+    const bool feedback_valid = gimbal_attitude.valid &&
+                                now_ms - gimbal_attitude.sample_ms <= GIMBAL_IMU_TIMEOUT_MS &&
+                                elapsed_ms <= pitch_timing.feedback_max_ms &&
                                 motor.encoder < PITCH_ENCODER_COUNTS &&
                                 now_ms - motor.received_ms <= pitch_timing.feedback_max_ms;
     const bool enabled = feedback_valid && gimbal_remote_is_enabled(remote, now_ms);

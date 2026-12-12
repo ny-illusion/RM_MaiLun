@@ -6,7 +6,7 @@
  * @inputs 来自接收中断的八字节遥控载荷和本机时间
  * @outputs 带通道、有效位、帧计数及时间戳的快照
  * @dependencies chassis_remote_snapshot.h 的快照类型、HAL 滴答和 CMSIS 中断屏蔽接口
- * @note 重构说明：本文件行为与原代码保持一致。在 CAN 接收路径发布，在 TIM6 中复制整帧。
+ * @note 分别解析遥控在线和 Yaw 未就绪标志，在 TIM6 中复制整帧。
  */
 
 #include "chassis_remote_communication.h"
@@ -27,7 +27,8 @@ void ChassisRemote_ReceiveCAN(const uint8_t data[8])  // 项目函数，解包�
         received_remote_snapshot.channels[sbus_channel_order[i]] = (packed_channels >> (11U * i)) & 0x7FFU;  // 按约定的通道号写回 11 位原始值
     }
     received_remote_snapshot.valid = 1U;  // 底盘已收到至少一帧格式正确的 0x301
-    received_remote_snapshot.failsafe = (data[7] & 0x01U) == 0U;  // 只取 bit0，预留位不参与遥控有效性判断
+    received_remote_snapshot.failsafe = (data[7] & 0x01U) == 0U;
+    received_remote_snapshot.yaw_unavailable = (data[7] & 0x02U) != 0U;
     received_remote_snapshot.last_frame_ms = HAL_GetTick();  // HAL 毫秒计时，用底盘本地时间判断板间通信超时
     ++received_remote_snapshot.frame_count;  // Watch 可用此值区分板间断线与源遥控失联
 }

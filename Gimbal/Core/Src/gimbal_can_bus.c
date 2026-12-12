@@ -171,7 +171,7 @@ void gimbal_can_send_motor2006_current(int16_t current)
     send_can_frame(&hcan1, MOTOR2006_COMMAND_ID, payload, &last_mailbox);
 }
 
-void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms)
+void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms, bool yaw_ready)
 {
     static uint32_t last_attempt_ms;//上次发送时间
     static uint32_t last_mailbox;//上次发送邮箱
@@ -186,6 +186,8 @@ void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms)
 
     uint8_t payload[8];
     for (unsigned i = 0; i < 7U; ++i) payload[i] = (uint8_t)(packed >> (8U * i));
-    payload[7] = gimbal_remote_is_online(remote, now_ms);  // 底盘独立读取 SD，末字节只标记链路有效
+    // D7 bit0 仍表示遥控在线。bit1 置位时，底盘等待稳向反馈就绪再跟随或自旋。
+    payload[7] = gimbal_remote_is_online(remote, now_ms);
+    if (!yaw_ready) payload[7] |= 0x02U;
     send_can_frame(&hcan1, CHASSIS_REMOTE_ID, payload, &last_mailbox);
 }

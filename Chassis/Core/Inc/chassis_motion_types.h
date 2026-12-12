@@ -6,7 +6,7 @@
  * @inputs 调用方使用的速度分量、相对角、时间戳与模式选择。
  * @outputs ChassisInput、ChassisCommand、ChassisGimbalFeedback 以及模式枚举。
  * @dependencies 标准整数类型 stdint.h。
- * @note 重构说明：本文件行为与原代码保持一致。保留原有字段顺序、枚举值和轮数。
+ * @note 云台板负责锁定对地航向，底盘按编码器相对角跟随。
  */
 #ifndef CHASSIS_MOTION_TYPES_H
 #define CHASSIS_MOTION_TYPES_H
@@ -44,9 +44,8 @@ typedef struct
     float vy_rpm;  // 向左为正的平移轮速分量，单位 rpm
     ChassisSpinMode spin;
     uint8_t enabled;
-    uint8_t use_gimbal;  // 允许使用 yaw 编码器角度进行跟随、稳向和坐标变换
+    uint8_t use_gimbal;  // 允许使用 yaw 编码器角度进行跟随和坐标变换
     float yaw_target_rpm;  // 右杆给定的 yaw 转速，采用电机正方向
-    float gimbal_hold_error_rad;  // 松杆时锁定航向与当前对地航向之差，单位 rad
 } ChassisInput;
 
 typedef struct

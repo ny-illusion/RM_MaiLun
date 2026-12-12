@@ -39,6 +39,6 @@ static const PitchPidGains pitch_pid = {
 
 extern volatile float pitch_target_deg;  // CH2 给出的目标俯仰角，单位 °
 
-void gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t sample_ms);  // 项目函数，每 5 ms 更新 IMU 和俯仰控制
+void gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t elapsed_ms);  // 每次 IMU 采样后调用
 
 #endif

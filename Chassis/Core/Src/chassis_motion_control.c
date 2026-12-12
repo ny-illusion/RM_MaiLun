@@ -6,7 +6,7 @@
  * @inputs ChassisInput、ChassisGimbalFeedback 和本机毫秒计数。
  * @outputs 带模式与三轴轮速分量的 ChassisCommand、折回到单圈的角度。
  * @dependencies 底盘运动类型与 C 数学库。
- * @note 重构说明：本文件行为与原代码保持一致。每次计算从零力命令开始，反馈和模式检查沿用原返回路径。
+ * @note SC0 跟随实际云台方向，SC1、SC2 自旋时也按云台方向平移。
  */
 #include "chassis_motion_control.h"
 #include <math.h>
@@ -65,17 +65,14 @@ void ChassisControl_Step(  // 项目函数，根据使能、SC 和云台方向�
         if (input->use_gimbal)
         {
             const uint8_t stick_centered = input->yaw_target_rpm == 0.0f;
-            if (stick_centered && !isfinite(input->gimbal_hold_error_rad)) return;  // C 数学库，检查数值是否有限
-            const float follow_error = stick_centered  // 回中跟随锁定的航向，推杆时跟随编码器相对角
-                                           ? ChassisControl_WrapAngle(yaw + input->gimbal_hold_error_rad)  // 项目函数，将弧度折回 −π 至 +π
-                                           : yaw;
+            // yaw 已回绕到 ±π，退出自旋时沿最短方向对齐当前云台。
             command->mode = CHASSIS_FOLLOW_GIMBAL;
-            const float outside_deadband = fabsf(follow_error) - CHASSIS_FOLLOW_DEADBAND_RAD;  // 减去跟随死区，小误差时停止底盘旋转
+            const float outside_deadband = fabsf(yaw) - CHASSIS_FOLLOW_DEADBAND_RAD;
             if (outside_deadband > 0.0f)
             {
                 const float turn_error = stick_centered
-                                             ? copysignf(outside_deadband, follow_error)  // C 数学库，为幅值赋予转向符号
-                                             : follow_error;
+                                             ? copysignf(outside_deadband, yaw)
+                                             : yaw;
                 command->wz_rpm = ClampSymmetric(CHASSIS_FOLLOW_KP * turn_error, CHASSIS_FOLLOW_RPM_MAX);  // 项目函数，在正负 limit 之间限制指令
             }
         }
