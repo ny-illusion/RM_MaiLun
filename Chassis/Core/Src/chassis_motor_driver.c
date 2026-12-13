@@ -62,6 +62,7 @@ void ChassisMotor_Update(const float target_rpm[CHASSIS_WHEEL_COUNT],  // 项目
         rpm[i] = motor[i].rpm;
     __set_PRIMASK(saved_primask);  // CMSIS 内核接口，恢复进入临界区前的中断状态
 
+    uint8_t all_targets_zero = 1U;
     if (target_rpm == 0) enabled = 0;
     if (!isfinite(dt_s) || dt_s <= 0.0f) enabled = 0;  // C 数学库，检查数值是否有限
     if (target_rpm != 0)
@@ -69,6 +70,7 @@ void ChassisMotor_Update(const float target_rpm[CHASSIS_WHEEL_COUNT],  // 项目
         for (uint8_t i = 0; i < CHASSIS_WHEEL_COUNT; ++i)
         {
             if (!isfinite(target_rpm[i])) enabled = 0;  // C 数学库，检查数值是否有限
+            if (target_rpm[i] != 0.0f) all_targets_zero = 0U;
         }
     }
     for (uint8_t i = 0; i < CHASSIS_WHEEL_COUNT; ++i)
@@ -78,8 +80,13 @@ void ChassisMotor_Update(const float target_rpm[CHASSIS_WHEEL_COUNT],  // 项目
             motor[i].target = target_rpm[i];
             motor[i].err = motor[i].target - MOTOR_FEEDBACK_DIR * (float)rpm[i];
             float current_command = MOTOR_PID_KP * motor[i].err + motor[i].integ;  // 用当前积分估算输出，饱和时仅积累有助于退出饱和的误差
-            if ((current_command < MOTOR_OUTPUT_MAX || motor[i].err < 0.0f) &&
-                (current_command > -MOTOR_OUTPUT_MAX || motor[i].err > 0.0f))
+            if (all_targets_zero)
+            {
+                // 停车保留比例制动，清除旧积分。麦轮斜行时个别轮目标为零仍正常使用 PI。
+                motor[i].integ = 0.0f;
+            }
+            else if ((current_command < MOTOR_OUTPUT_MAX || motor[i].err < 0.0f) &&
+                     (current_command > -MOTOR_OUTPUT_MAX || motor[i].err > 0.0f))
             {
                 motor[i].integ += MOTOR_PID_KI * motor[i].err * dt_s;
                 if (motor[i].integ > MOTOR_INTEGRAL_MAX)

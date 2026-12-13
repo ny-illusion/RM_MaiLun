@@ -78,19 +78,21 @@ static void update_gimbal(void)  // 项目函数，每毫秒最多复制一次�
     RC_SBUS_Snapshot remote;
     RC_SBUS_CopyData(&remote);  // 中断负责收帧，本次循环的各模块共用这一份通道数据
     last_update_ms = HAL_GetTick();  // 在复制后取时间，避免快照时间戳比本次调度时间更新
-    // SD 关闭时也持续校零、采样。Pitch 和 Yaw 共享同一份姿态。
+    // 每 5 ms 采样一次，两轴共用本轮姿态和实际时间间隔。SD 关闭时也持续校零、采样。
     const uint32_t elapsed_ms = last_update_ms - last_sample_ms;
     if (elapsed_ms >= GIMBAL_IMU_PERIOD_MS)
     {
         last_sample_ms = last_update_ms;
         gimbal_attitude_update(last_sample_ms, elapsed_ms);
-        gimbal_pitch_control_update(&remote, elapsed_ms);
+        const int16_t pitch_voltage = gimbal_pitch_control_update(&remote, elapsed_ms);
+        const int16_t yaw_voltage = gimbal_yaw_control_update(&remote, elapsed_ms);
+        if (!gimbal_can_send_axis_voltages(pitch_voltage, yaw_voltage))
+            gimbal_yaw_control_reset_integral();
     }
 
     const uint32_t now_ms = HAL_GetTick();  // SPI 采样可能跨毫秒
     const bool enabled = gimbal_remote_is_enabled(&remote, now_ms);
-    const bool yaw_ready = gimbal_yaw_control_update(&remote, now_ms);
-    gimbal_can_forward_remote(&remote, now_ms, yaw_ready);
+    gimbal_can_forward_remote(&remote, now_ms, gimbal_yaw_control_is_ready());
     Motor2006_Update(&remote, now_ms);
     gimbal_friction_wheels_update(enabled);//摩擦轮启动
     update_sd_leds(enabled);

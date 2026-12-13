@@ -1,6 +1,6 @@
 /**
  * @file gimbal_can_bus.c
- * @brief CAN1 连接 Yaw、M2006 和底盘，CAN2 连接 Pitch。
+ * @brief CAN1 连接 Pitch、Yaw 和底盘，CAN2 连接 M2006。
  * @board 云台板
  * @vehicle_function 在云台板收发三个电机的数据，并与底盘交换遥控和角速度。
  * @inputs CAN 接收帧、电机给定和遥控快照。
@@ -16,7 +16,7 @@
 
 #define PITCH_FEEDBACK_ID    0x209U
 #define YAW_FEEDBACK_ID      0x20AU
-#define GM6020_COMMAND_ID    0x2FFU  // 两轴分处不同 CAN，总线各发一帧
+#define GM6020_COMMAND_ID    0x2FFU  // CAN1 上 5 号 Pitch 和 6 号 Yaw 共用一帧
 #define CHASSIS_GYRO_ID      0x303U
 #define CHASSIS_REMOTE_ID    0x301U
 #define CHASSIS_REMOTE_PERIOD_MS 10U
@@ -47,10 +47,10 @@ static HAL_StatusTypeDef configure_rx_filter(CAN_HandleTypeDef *hcan,
 
 void gimbal_can_start(void)
 {
-    if (configure_rx_filter(&hcan1, 0U, MOTOR2006_FEEDBACK_ID) != HAL_OK ||
+    if (configure_rx_filter(&hcan1, 0U, PITCH_FEEDBACK_ID) != HAL_OK ||
         configure_rx_filter(&hcan1, 1U, YAW_FEEDBACK_ID) != HAL_OK ||
         configure_rx_filter(&hcan1, 2U, CHASSIS_GYRO_ID) != HAL_OK ||
-        configure_rx_filter(&hcan2, 14U, PITCH_FEEDBACK_ID) != HAL_OK ||
+        configure_rx_filter(&hcan2, 14U, MOTOR2006_FEEDBACK_ID) != HAL_OK ||
         HAL_CAN_Start(&hcan1) != HAL_OK ||
         HAL_CAN_Start(&hcan2) != HAL_OK ||
         HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK ||
@@ -88,13 +88,13 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)//can回调
         return;
     }
 
-    if (hcan->Instance == CAN1 && rx_header.StdId == MOTOR2006_FEEDBACK_ID)
+    if (hcan->Instance == CAN2 && rx_header.StdId == MOTOR2006_FEEDBACK_ID)
     {
         Motor2006_ReadFeedback(payload);
         return;
     }
 
-    if (hcan->Instance != CAN2 || rx_header.StdId != PITCH_FEEDBACK_ID) return;
+    if (hcan->Instance != CAN1 || rx_header.StdId != PITCH_FEEDBACK_ID) return;
 
     pitch_motor_feedback.encoder = (uint16_t)(((uint16_t)payload[0] << 8) | payload[1]);
     pitch_motor_feedback.rpm = (int16_t)(((uint16_t)payload[2] << 8) | payload[3]);
@@ -147,30 +147,32 @@ static bool send_can_frame(CAN_HandleTypeDef *hcan, uint32_t id,
     return true;
 }
 
-void gimbal_can_send_pitch_voltage(int16_t voltage)
+// 同一控制周期只提交一次 0x2FF，避免单轴报文把另一轴的给定清零。
+bool gimbal_can_send_axis_voltages(int16_t pitch_voltage, int16_t yaw_voltage)
 {
     static uint32_t last_mailbox;
-    const uint16_t raw = (uint16_t)voltage;
-    uint8_t payload[8] = {(uint8_t)(raw >> 8), (uint8_t)raw};  // 5 号电机占前两字节，高字节在前
-    if (send_can_frame(&hcan2, GM6020_COMMAND_ID, payload, &last_mailbox)) pitch_can_voltage = voltage;
+    const uint16_t pitch = (uint16_t)pitch_voltage;
+    const uint16_t yaw = (uint16_t)yaw_voltage;
+    uint8_t payload[8] = {
+        (uint8_t)(pitch >> 8), (uint8_t)pitch,  // D0、D1：5 号 Pitch
+        (uint8_t)(yaw >> 8), (uint8_t)yaw,      // D2、D3：6 号 Yaw，其余字节自动补零
+    };
+
+    if (!send_can_frame(&hcan1, GM6020_COMMAND_ID, payload, &last_mailbox)) return false;
+    pitch_can_voltage = pitch_voltage;
+    return true;
 }
 
-bool gimbal_can_send_yaw_voltage(int16_t voltage)
-{
-    static uint32_t last_mailbox;
-    const uint16_t raw = (uint16_t)voltage;
-    uint8_t payload[8] = {[2] = (uint8_t)(raw >> 8), [3] = (uint8_t)raw};
-    return send_can_frame(&hcan1, GM6020_COMMAND_ID, payload, &last_mailbox);
-}
-
+// 发送m2006电流
 void gimbal_can_send_motor2006_current(int16_t current)
 {
     static uint32_t last_mailbox;
     const uint16_t raw = (uint16_t)current;
     uint8_t payload[8] = {[4] = (uint8_t)(raw >> 8), [5] = (uint8_t)raw};
-    send_can_frame(&hcan1, MOTOR2006_COMMAND_ID, payload, &last_mailbox);
+    send_can_frame(&hcan2, MOTOR2006_COMMAND_ID, payload, &last_mailbox);
 }
 
+//发送遥控给底盘
 void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms, bool yaw_ready)
 {
     static uint32_t last_attempt_ms;//上次发送时间

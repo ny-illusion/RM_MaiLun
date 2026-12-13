@@ -18,7 +18,7 @@
 // 共用 CAN1 时底盘只采集相对角，供四轮坐标变换和跟随使用。
 #define CHASSIS_HEADING_FEEDBACK_ID 0x20AU
 #define HEADING_ENCODER_COUNTS 8192U
-#define HEADING_ZERO_RAW 4250  // 车头对齐时的实测读数
+#define HEADING_ZERO_RAW 3000  // 云台正对麦轮底盘车头时的 Yaw 编码器实测值
 #define CHASSIS_GYRO_ID 0x303U
 
 void chassis_can_start(void)

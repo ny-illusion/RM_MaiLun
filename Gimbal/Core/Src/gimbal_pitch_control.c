@@ -4,7 +4,7 @@
  * @board 云台板
  * @vehicle_function 在 SD 使能期间用 CH2 控制俯仰角，松杆回到对地水平。
  * @inputs 对地俯仰角和角速度、编码器反馈、遥控状态。
- * @outputs CAN2 标准帧 0x2FF 的 5 号 GM6020 电压给定。
+ * @outputs 5 号 GM6020 电压给定，由主循环与 Yaw 一起通过 CAN1 发送。
  * @dependencies gimbal_attitude.h、gimbal_can_bus.h、gimbal_remote_input.h、STM32F4 HAL。
  * @note 主循环每隔至少 5 ms 采样。收到首帧电机反馈后，只有遥控与反馈均有效且 SD 使能才输出闭环给定。
  */
@@ -72,14 +72,14 @@ static float pitch_target_from_stick(uint16_t raw)  // 项目函数，把 CH2 �
 
 static int16_t calculate_pitch_voltage(uint16_t encoder, uint32_t elapsed_ms, bool enabled, float target_deg)  // 项目函数，结合对地误差和机械限位计算电压给定
 {
-    if (!enabled || PITCH_MOTOR_SIGN == 0)
+    if (!enabled || PITCH_MOTOR_SIGN == 0)      //不使能时清零
     {
-        integral_voltage = 0.0f;  // 退出使能时清除上次积累的角度误差补偿
-        gravity_scale = 0.0f;  // 下次使能时从零恢复重力补偿
+        integral_voltage = 0.0f;  
+        gravity_scale = 0.0f;  
         return 0;
     }
 
-    // 正给定对应编码器递增。只缩小继续朝相应限位运动的电压范围。
+    // 机械限位
     const int32_t distance_to_lower = (int32_t)encoder - (int32_t)PITCH_ENCODER_MIN;
     const int32_t distance_to_upper = (int32_t)PITCH_ENCODER_MAX - (int32_t)encoder;
     const float min_voltage = -PITCH_VOLTAGE_LIMIT *
@@ -87,30 +87,36 @@ static int16_t calculate_pitch_voltage(uint16_t encoder, uint32_t elapsed_ms, bo
     const float max_voltage = PITCH_VOLTAGE_LIMIT *
         clamp((float)(distance_to_upper - PITCH_LIMIT_MARGIN) / PITCH_LIMIT_MARGIN, 0.0f, 1.0f); 
 
+    //时间差角度差
     const float dt = (float)elapsed_ms * 0.001f;  // 实际控制间隔由 ms 换算成 s
-    const float tilt_deg = gimbal_attitude.pitch_deg - PITCH_IMU_LEVEL_DEG;  // 扣除水平标定值
-    const float error = (target_deg - tilt_deg) * PITCH_MOTOR_SIGN;  // 用摇杆目标角减去实测对地俯仰
-    // 比例项按角度误差产生恢复力，微分项用实测俯仰角速度增加阻尼。
+    const float tilt_deg = gimbal_attitude.pitch_deg - PITCH_IMU_LEVEL_DEG;  // 实际俯仰角
+    const float error = (target_deg - tilt_deg) * PITCH_MOTOR_SIGN;  // 计算角度误差
+    
+    //PID控制
     const float pd_voltage = pitch_pid.kp * error -
                              pitch_pid.kd * gimbal_attitude.pitch_rate_dps * PITCH_MOTOR_SIGN;
     const float next_integral = clamp(integral_voltage + pitch_pid.ki * error * dt,
                                       -PITCH_INTEGRAL_LIMIT, PITCH_INTEGRAL_LIMIT);
-    // 重心偏后的力矩按水平附近的余弦模型估算，最终给定仍受机械限位和驱动上限限制。
+
+    //重力补偿
     gravity_scale = fminf(1.0f, gravity_scale + dt / pitch_timing.gravity_ramp_s);
     const float gravity_voltage = gravity_scale * PITCH_GRAVITY_LEVEL_VOLTAGE *
                                   cosf(tilt_deg * PITCH_RAD_PER_DEG);
+
+    //计算输出
     const float request = pd_voltage + next_integral + gravity_voltage;
     const float output = clamp(request, min_voltage, max_voltage);
-    // 限幅时只在误差能减小饱和程度的方向更新积分。
     if ((request - output) * error <= 0.0f)
         integral_voltage = next_integral;
+
+    //输出output
     return (int16_t)output;
 }
 
-void gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t elapsed_ms)
+int16_t gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t elapsed_ms)
 {
     PitchMotorFeedback motor;
-    if (!gimbal_can_read_pitch(&motor)) return;
+    if (!gimbal_can_read_pitch(&motor)) return 0;  // 首帧到达前，双轴报文中的 Pitch 给定为零
 
     const uint32_t now_ms = HAL_GetTick();  // SPI 采样可能耗时，用当前时间判断遥控和电机反馈是否过期
     const bool feedback_valid = gimbal_attitude.valid &&
@@ -120,6 +126,5 @@ void gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t elapse
                                 now_ms - motor.received_ms <= pitch_timing.feedback_max_ms;
     const bool enabled = feedback_valid && gimbal_remote_is_enabled(remote, now_ms);
     pitch_target_deg = enabled ? pitch_target_from_stick(remote->channels[REMOTE_PITCH]) : 0.0f;
-    const int16_t voltage = calculate_pitch_voltage(motor.encoder, elapsed_ms, enabled, pitch_target_deg);
-    gimbal_can_send_pitch_voltage(voltage);  // 项目函数，退出使能时提交零给定
+    return calculate_pitch_voltage(motor.encoder, elapsed_ms, enabled, pitch_target_deg);
 }

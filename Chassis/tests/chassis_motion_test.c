@@ -94,6 +94,27 @@ int main(void)  // 项目测试入口，运行底盘运动断言
     feedback.relative_yaw_rad = 2.0f * PI_F - follow_yaw;
     ChassisControl_Step(&input, &feedback, 1000, &command);
     AssertNear(command.wz_rpm, -follow_rpm);
+
+    // 停车后死区内不转，死区外逐渐恢复增益，左右对称。
+    input.vx_rpm = 0.0f;
+    input.vy_rpm = 0.0f;
+    for (int sign = -1; sign <= 1; sign += 2)
+    {
+        feedback.relative_yaw_rad = sign * CHASSIS_FOLLOW_DEADBAND_RAD;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, 0.0f);
+        feedback.relative_yaw_rad += sign * 0.5f * CHASSIS_FOLLOW_TAPER_RAD;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, sign * CHASSIS_FOLLOW_KP * CHASSIS_FOLLOW_TAPER_RAD * 0.25f);
+        input.yaw_target_rpm = sign * 5.0f;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, CHASSIS_FOLLOW_KP * feedback.relative_yaw_rad);
+        input.yaw_target_rpm = 0.0f;
+        feedback.relative_yaw_rad = sign * (CHASSIS_FOLLOW_DEADBAND_RAD + CHASSIS_FOLLOW_TAPER_RAD);
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, sign * CHASSIS_FOLLOW_KP * CHASSIS_FOLLOW_TAPER_RAD);
+    }
+    input.vx_rpm = 1000.0f;
     input.spin = CHASSIS_SPIN_HIGH;
     feedback.relative_yaw_rad = -PI_F / 2.0f;
     ChassisControl_Step(&input, &feedback, 1000, &command);

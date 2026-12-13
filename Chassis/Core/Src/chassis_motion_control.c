@@ -70,9 +70,11 @@ void ChassisControl_Step(  // 项目函数，根据使能、SC 和云台方向�
             const float outside_deadband = fabsf(yaw) - CHASSIS_FOLLOW_DEADBAND_RAD;
             if (outside_deadband > 0.0f)
             {
-                const float turn_error = stick_centered
-                                             ? copysignf(outside_deadband, yaw)
-                                             : yaw;
+                float turn_error = stick_centered ? copysignf(outside_deadband, yaw) : yaw;
+                // 仅停车对齐的最后几度放缓纠偏，平移、手动转向和大角度跟随保持原增益。
+                if (stick_centered && input->vx_rpm == 0.0f && input->vy_rpm == 0.0f &&
+                    outside_deadband < CHASSIS_FOLLOW_TAPER_RAD)
+                    turn_error *= outside_deadband / CHASSIS_FOLLOW_TAPER_RAD;
                 command->wz_rpm = ClampSymmetric(CHASSIS_FOLLOW_KP * turn_error, CHASSIS_FOLLOW_RPM_MAX);  // 项目函数，在正负 limit 之间限制指令
             }
         }

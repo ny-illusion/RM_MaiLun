@@ -20,6 +20,7 @@
 #define CHASSIS_FOLLOW_KP 3000.0f  // 相对角误差换算为轮速旋转分量，单位 rpm/rad
 #define CHASSIS_FOLLOW_RPM_MAX 2250.0f  // SC0 角度跟随输出的轮速上限，单位 rpm
 #define CHASSIS_FOLLOW_DEADBAND_RAD 0.035f  // 跟随误差死区，单位 rad
+#define CHASSIS_FOLLOW_TAPER_RAD 0.070f  // 停车时在死区外约 4° 内逐渐减小跟随增益
 
 float ChassisControl_WrapAngle(float angle);  // 项目函数，将弧度折回 −π 至 +π
 
