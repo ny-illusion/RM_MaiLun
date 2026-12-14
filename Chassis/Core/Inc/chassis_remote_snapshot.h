@@ -13,15 +13,15 @@
 
 #include <stdint.h>
 
-#define RC_SBUS_CHANNEL_COUNT 16U
+#define SBUS_CHANNEL_COUNT 16U
 
 typedef struct
 {
-    uint16_t channels[RC_SBUS_CHANNEL_COUNT];  // 按 SBUS 通道号索引，每路原始值占 11 位
-    uint32_t last_frame_ms;  // 生成该快照的板子最近收到帧的时间，单位 ms
-    uint32_t frame_count;  // 已接收的格式正确的帧数，包括遥控标记失控的帧
-    uint8_t valid;  // 已经收到格式正确的帧，仍需结合 failsafe 与帧龄判断
-    uint8_t failsafe;  // 源遥控丢帧、失控或被发送端判为过期
-    uint8_t yaw_unavailable;  // 0x301 D7 bit1，旧版发送端的保留位为零
+    uint16_t channels[SBUS_CHANNEL_COUNT]; // 按 SBUS 通道号索引，每路原始值占 11 位
+    uint32_t last_frame_ms;                // 生成该快照的板子最近收到帧的时间，单位 ms
+    uint32_t frame_count;                  // 已接收的格式正确的帧数，包括遥控标记失控的帧
+    uint8_t valid;                         // 已经收到格式正确的帧，仍需结合 failsafe 与帧龄判断
+    uint8_t failsafe;                      // 源遥控丢帧、失控或被发送端判为过期
+    uint8_t yaw_unavailable;               // 0x301 D7 bit1，旧版发送端的保留位为零
 } RC_SBUS_Snapshot;
 #endif

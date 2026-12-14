@@ -36,8 +36,8 @@ static const YawStickConfig yaw_stick = {
 
 typedef struct
 {
-    float kp;       // 航向误差到对地转速的比例增益，单位 rpm/rad
-    float max_rpm;  // 航向保持时的转速上限
+    float kp;       
+    float max_rpm;  
 } YawHoldConfig;
 
 static const YawHoldConfig yaw_hold = {
@@ -63,6 +63,7 @@ typedef struct
     float voltage_limit;  // 电机相对转速环的 CAN 电压给定幅值上限
 } YawSpeedPI;
 
+//速度环PID
 static const YawSpeedPI yaw_speed_pi = {
     .kp = 160.0f,
     .ki = 160.0f,

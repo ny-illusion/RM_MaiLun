@@ -14,32 +14,33 @@
 #include <stdbool.h>
 #include "main.h"
 
-#define RC_SBUS_FRAME_LENGTH 25U
-#define RC_SBUS_CHANNEL_COUNT 16U
+#define SBUS_FRAME_LENGTH 25U
+#define SBUS_CHANNEL_COUNT 16U
 
 // 本车使用的 SBUS 下标。底盘 CAN 帧按 yaw、前后、横移、SC、SD 的顺序取值。
-enum {
+enum
+{
     REMOTE_YAW = 0,
     REMOTE_PITCH = 1,
-    REMOTE_FORWARD = 2,//前后
-    REMOTE_STRAFE = 3,//左右
-    REMOTE_SC = 4,//自旋
-    REMOTE_SD = 5//总使能
+    REMOTE_FORWARD = 2, // 前后
+    REMOTE_STRAFE = 3,  // 左右
+    REMOTE_SC = 4,      // 自旋
+    REMOTE_SD = 5       // 总使能
 };
 
 typedef struct
 {
-    uint16_t channels[RC_SBUS_CHANNEL_COUNT];  // 下标 0 对应 CH1，每路原始值占 11 位
-    uint32_t last_frame_ms;  // 生成该快照的板子最近收到帧的时间，单位 ms
-    uint32_t frame_count;  // 已接收的格式正确的帧数，包括遥控标记失控的帧
-    uint8_t valid;  // 已经收到格式正确的帧，仍需结合 failsafe 与帧龄判断
-    uint8_t failsafe;  // 源遥控丢帧、失控或被发送端判为过期
+    uint16_t channels[SBUS_CHANNEL_COUNT]; // 下标 0 对应 CH1，每路原始值占 11 位
+    uint32_t last_frame_ms;                // 生成该快照的板子最近收到帧的时间，单位 ms
+    uint32_t frame_count;                  // 已接收的格式正确的帧数，包括遥控标记失控的帧
+    uint8_t valid;                         // 已经收到格式正确的帧，仍需结合 failsafe 与帧龄判断
+    uint8_t failsafe;                      // 源遥控丢帧、失控或被发送端判为过期
 } RC_SBUS_Snapshot;
 
 bool gimbal_remote_is_online(const RC_SBUS_Snapshot *remote, uint32_t now_ms);  // 项目函数，检查帧状态和接收时间
-bool gimbal_remote_is_enabled(const RC_SBUS_Snapshot *remote, uint32_t now_ms);  // 项目函数，遥控在线且 SD 拨上时使能
+bool gimbal_remote_is_enabled(const RC_SBUS_Snapshot *remote, uint32_t now_ms); // 项目函数，遥控在线且 SD 拨上时使能
 
-void RC_SBUS_Start(UART_HandleTypeDef *huart);  // 项目函数，在 USART1 上启动单字节中断接收
+void RC_SBUS_Start(UART_HandleTypeDef *huart);     // 项目函数，在 USART1 上启动单字节中断接收
 void RC_SBUS_ReadByte(UART_HandleTypeDef *huart);  // 项目函数，拼接 25 字节 SBUS 帧，解码通道后续收一个字节
-void RC_SBUS_CopyData(RC_SBUS_Snapshot *snapshot);  // 项目函数，在临界区复制接收机通道、状态和本机时间戳
+void RC_SBUS_CopyData(RC_SBUS_Snapshot *snapshot); // 项目函数，在临界区复制接收机通道、状态和本机时间戳
 #endif

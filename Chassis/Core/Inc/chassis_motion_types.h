@@ -45,7 +45,7 @@ typedef struct
     ChassisSpinMode spin;
     uint8_t enabled;
     uint8_t use_gimbal;  // 允许使用 yaw 编码器角度进行跟随和坐标变换
-    float yaw_target_rpm;  // 右杆给定的 yaw 转速，采用电机正方向
+    float yaw_target_rpm;  // 右杆给定的 yaw 转速
 } ChassisInput;
 
 typedef struct
