@@ -92,7 +92,8 @@ static void update_gimbal(void)  // 项目函数，每毫秒最多复制一次�
 
     const uint32_t now_ms = HAL_GetTick();  // SPI 采样可能跨毫秒
     const bool enabled = gimbal_remote_is_enabled(&remote, now_ms);
-    gimbal_can_forward_remote(&remote, now_ms, gimbal_yaw_control_is_ready());
+    if (gimbal_can_forward_remote(&remote, now_ms, gimbal_yaw_control_is_ready()))
+        gimbal_yaw_control_remote_queued(&remote, now_ms);
     Motor2006_Update(&remote, now_ms);
     gimbal_friction_wheels_update(enabled);//摩擦轮启动
     update_sd_leds(enabled);
@@ -129,6 +130,7 @@ int main(void)
   MX_TIM6_Init();
   MX_TIM1_Init();
   MX_SPI1_Init();
+  MX_CAN2_Init();
   MX_USART1_UART_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */

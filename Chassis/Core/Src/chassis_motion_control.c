@@ -21,6 +21,33 @@ static float ClampSymmetric(float value, float limit)  // 项目函数，在正�
     return value;
 }
 
+void ChassisControl_ApplySpinRamp1ms(ChassisSpinRamp *ramp, ChassisCommand *command)
+{
+    switch (command->mode)
+    {
+    case CHASSIS_ROTATE_LOW:
+        ramp->step_rpm = CHASSIS_SPIN_RPM_LOW / CHASSIS_SPIN_LOW_RAMP_MS;
+        break;
+    case CHASSIS_ROTATE_HIGH:
+        ramp->step_rpm = CHASSIS_SPIN_RPM_HIGH / CHASSIS_SPIN_HIGH_RAMP_MS;
+        break;
+    case CHASSIS_FOLLOW_GIMBAL:
+        // 退出自旋时平滑接到实时跟随目标，平时 SC0 不限斜率。
+        break;
+    default:
+        // 失能、反馈超时或无云台模式直接执行原命令，不保留自旋惯性。
+        *ramp = (ChassisSpinRamp){0};
+        return;
+    }
+
+    const float delta = command->wz_rpm - ramp->applied_rpm;
+    if (ramp->step_rpm > 0.0f && fabsf(delta) > ramp->step_rpm)
+        command->wz_rpm = ramp->applied_rpm + copysignf(ramp->step_rpm, delta);
+    else if (command->mode == CHASSIS_FOLLOW_GIMBAL)
+        ramp->step_rpm = 0.0f;
+    ramp->applied_rpm = command->wz_rpm;
+}
+
 float ChassisControl_WrapAngle(float angle)  // 项目函数，将弧度折回 −π 至 +π
 {
     angle = fmodf(angle, CHASSIS_TWO_PI);  // C 数学库，求浮点余数
@@ -64,15 +91,23 @@ void ChassisControl_Step(  // 项目函数，根据使能、SC 和云台方向�
 
         if (input->use_gimbal)
         {
-            const uint8_t stick_centered = input->yaw_target_rpm == 0.0f;
+            if (!isfinite(input->yaw_target_rpm)) return;
             // yaw 已回绕到 ±π，退出自旋时沿最短方向对齐当前云台。
             command->mode = CHASSIS_FOLLOW_GIMBAL;
+            if (input->yaw_target_rpm != 0.0f)
+            {
+                // 只在拨杆转向时预先跟随，允许相对角反馈抵消前馈，避免底盘超前。
+                const float feedforward = CHASSIS_TURN_FF * input->yaw_target_rpm;
+                command->wz_rpm = ClampSymmetric(CHASSIS_FOLLOW_KP * yaw + feedforward,
+                                                 CHASSIS_TURN_RPM_MAX);
+                break;
+            }
             const float outside_deadband = fabsf(yaw) - CHASSIS_FOLLOW_DEADBAND_RAD;
             if (outside_deadband > 0.0f)
             {
-                float turn_error = stick_centered ? copysignf(outside_deadband, yaw) : yaw;
+                float turn_error = copysignf(outside_deadband, yaw);
                 // 仅停车对齐的最后几度放缓纠偏，平移、手动转向和大角度跟随保持原增益。
-                if (stick_centered && input->vx_rpm == 0.0f && input->vy_rpm == 0.0f &&
+                if (input->vx_rpm == 0.0f && input->vy_rpm == 0.0f &&
                     outside_deadband < CHASSIS_FOLLOW_TAPER_RAD)
                     turn_error *= outside_deadband / CHASSIS_FOLLOW_TAPER_RAD;
                 command->wz_rpm = ClampSymmetric(CHASSIS_FOLLOW_KP * turn_error, CHASSIS_FOLLOW_RPM_MAX);  // 项目函数，在正负 limit 之间限制指令

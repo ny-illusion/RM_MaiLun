@@ -46,6 +46,8 @@ volatile float pitch_target_deg;  // CH2 当前给出的对地目标角，单位
 
 static float integral_voltage;  // 跨控制周期保留的积分给定
 static float gravity_scale;  // 当前已加上的重力补偿比例，范围 0～1
+static float damping_rate_dps;
+static bool spin_rate_valid;
 
 // 编译时检查本机的连续行程，两个限位须按原始值递增排列，并留出两侧减速余量。
 _Static_assert(PITCH_ENCODER_MAX < PITCH_ENCODER_COUNTS &&
@@ -70,12 +72,14 @@ static float pitch_target_from_stick(uint16_t raw)  // 项目函数，把 CH2 �
     return copysignf(magnitude, stick) * PITCH_STICK_RANGE_DEG * PITCH_STICK_DIRECTION;
 }
 
-static int16_t calculate_pitch_voltage(uint16_t encoder, uint32_t elapsed_ms, bool enabled, float target_deg)  // 项目函数，结合对地误差和机械限位计算电压给定
+static int16_t calculate_pitch_voltage(uint16_t encoder, uint32_t elapsed_ms, bool enabled,
+                                       float target_deg, bool high_spin)
 {
     if (!enabled || PITCH_MOTOR_SIGN == 0)      //不使能时清零
     {
-        integral_voltage = 0.0f;  
-        gravity_scale = 0.0f;  
+        integral_voltage = 0.0f;
+        gravity_scale = 0.0f;
+        spin_rate_valid = false;
         return 0;
     }
 
@@ -92,9 +96,15 @@ static int16_t calculate_pitch_voltage(uint16_t encoder, uint32_t elapsed_ms, bo
     const float tilt_deg = gimbal_attitude.pitch_deg - PITCH_IMU_LEVEL_DEG;  // 实际俯仰角
     const float error = (target_deg - tilt_deg) * PITCH_MOTOR_SIGN;  // 计算角度误差
     
-    //PID控制
+    // 高速自旋时仅对 D 项的角速度做短时低通。切档或反馈恢复时从本次测量开始。
+    const float spin_rate_tau_s = 0.003f;
+    if (high_spin && spin_rate_valid)
+        damping_rate_dps += dt / (spin_rate_tau_s + dt) * (gimbal_attitude.pitch_rate_dps - damping_rate_dps);
+    else
+        damping_rate_dps = gimbal_attitude.pitch_rate_dps;
+    spin_rate_valid = high_spin;
     const float pd_voltage = pitch_pid.kp * error -
-                             pitch_pid.kd * gimbal_attitude.pitch_rate_dps * PITCH_MOTOR_SIGN;
+                             pitch_pid.kd * damping_rate_dps * PITCH_MOTOR_SIGN;
     const float next_integral = clamp(integral_voltage + pitch_pid.ki * error * dt,
                                       -PITCH_INTEGRAL_LIMIT, PITCH_INTEGRAL_LIMIT);
 
@@ -126,5 +136,6 @@ int16_t gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t ela
                                 now_ms - motor.received_ms <= pitch_timing.feedback_max_ms;
     const bool enabled = feedback_valid && gimbal_remote_is_enabled(remote, now_ms);
     pitch_target_deg = enabled ? pitch_target_from_stick(remote->channels[REMOTE_PITCH]) : 0.0f;
-    return calculate_pitch_voltage(motor.encoder, elapsed_ms, enabled, pitch_target_deg);
+    return calculate_pitch_voltage(motor.encoder, elapsed_ms, enabled, pitch_target_deg,
+                                   gimbal_remote_high_spin(remote));
 }

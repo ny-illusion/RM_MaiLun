@@ -24,9 +24,9 @@ typedef struct
 } PitchPidGains;
 
 static const PitchPidGains pitch_pid = {
-    .kp = 450.0f,
+    .kp = 900.0f,
     .ki = 150.0f,
-    .kd = 30.0f,
+    .kd = 25.0f,
 };
 
 #define PITCH_ENCODER_MIN        4235U  // 实测前仰下限，编码器读数较小的一端

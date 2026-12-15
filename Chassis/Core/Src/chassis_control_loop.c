@@ -33,6 +33,7 @@ typedef struct
 } ChassisGyroFeedback;
 static volatile ChassisGyroFeedback gyro_feedback;
 ChassisCommand chassis_command;
+static ChassisSpinRamp spin_ramp;
 static volatile ChassisGimbalFeedback gimbal_feedback;
 
 void ChassisApp_SetGimbalFeedback(float relative_yaw_rad)  // 项目函数，保存 yaw 编码器相对角和本机接收时间
@@ -76,6 +77,7 @@ static void update_sd_leds(uint8_t enabled)  // 项目函数，按有效遥控�
 
 void ChassisApp_Init(void)  // 项目函数，清零四轮控制状态并初始化指示灯
 {
+    spin_ramp = (ChassisSpinRamp){0};
     ChassisMotor_Init();  // 项目函数，复位四轮反馈、积分和电流指令
     update_sd_leds(0U);  // 等待第一帧有效遥控时显示红灯
 }
@@ -112,6 +114,7 @@ void ChassisApp_Run1ms(void)  // 项目函数，读取遥控和反馈，计算�
     }
 
     ChassisControl_Step(&input, &feedback, now_ms, &chassis_command);  // 项目函数，根据使能、SC 和云台方向计算底盘的三轴命令
+    ChassisControl_ApplySpinRamp1ms(&spin_ramp, &chassis_command);
     const uint8_t drive_enabled = (chassis_command.mode != CHASSIS_ZERO_FORCE);
     ChassisControl_Mix(&chassis_command, APP_ROTOR_RPM_LIMIT, wheel_targets);  // 项目函数，分配四轮目标转速，超限时四轮同比缩放
     ChassisMotor_Update(wheel_targets, drive_enabled, CHASSIS_CONTROL_PERIOD_S);  // 项目函数，用速度 PI 计算四轮电流并发送 0x200

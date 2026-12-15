@@ -6,7 +6,7 @@
  * @inputs 测试构造的遥控输入、角度反馈、模拟时间和轮速上限。
  * @outputs 断言结果和测试通过信息。
  * @dependencies 底盘运动控制、四轮运动学、标准断言、数学库与标准输出。
- * @note 重构说明：本文件行为与原代码保持一致。由 run_chassis_tests.cmd 使用主机 GCC 编译执行。
+ * @note 由 run_chassis_tests.cmd 使用主机 GCC 编译执行。
  */
 #include "chassis_motion_control.h"
 #include "chassis_wheel_kinematics.h"
@@ -29,8 +29,66 @@ static void AssertZeroForce(const ChassisCommand *command)  // 项目函数，�
     AssertNear(command->wz_rpm, 0.0f);
 }
 
+static void TestSpinRamp(void)
+{
+    const float low_step = CHASSIS_SPIN_RPM_LOW / CHASSIS_SPIN_LOW_RAMP_MS;
+    const float high_step = CHASSIS_SPIN_RPM_HIGH / CHASSIS_SPIN_HIGH_RAMP_MS;
+    ChassisSpinRamp ramp = {0};
+    ChassisInput input = {.enabled = 1, .use_gimbal = 1, .vx_rpm = 800.0f, .vy_rpm = -200.0f};
+    ChassisGimbalFeedback feedback = {.valid = 1};
+    ChassisCommand command;
+    input.spin = CHASSIS_SPIN_HIGH;
+    for (uint32_t i = 1; i <= CHASSIS_SPIN_HIGH_RAMP_MS; ++i)
+    {
+        ChassisControl_Step(&input, &feedback, 0, &command);
+        ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+        assert(command.mode == CHASSIS_ROTATE_HIGH);
+        AssertNear(command.wz_rpm, i * high_step);
+        AssertNear(command.vx_rpm, input.vx_rpm);
+        AssertNear(command.vy_rpm, input.vy_rpm);
+    }
+    input.spin = CHASSIS_SPIN_LOW;
+    ChassisControl_Step(&input, &feedback, 0, &command);
+    ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+    AssertNear(command.wz_rpm, CHASSIS_SPIN_RPM_HIGH - low_step);
+    ChassisControl_Step(&input, &feedback, CHASSIS_GIMBAL_TIMEOUT_MS + 1U, &command);
+    ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+    AssertZeroForce(&command);
+
+    for (uint32_t i = 1; i <= CHASSIS_SPIN_LOW_RAMP_MS; ++i)
+    {
+        ChassisControl_Step(&input, &feedback, 0, &command);
+        ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+        AssertNear(command.wz_rpm, i * low_step);
+    }
+    input.spin = CHASSIS_SPIN_HIGH;
+    ChassisControl_Step(&input, &feedback, 0, &command);
+    ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+    AssertNear(command.wz_rpm, CHASSIS_SPIN_RPM_LOW + high_step);
+    input.spin = CHASSIS_SPIN_OFF;
+    for (uint32_t i = 0; i <= CHASSIS_SPIN_HIGH_RAMP_MS; ++i)
+    {
+        ChassisControl_Step(&input, &feedback, 0, &command);
+        ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+        AssertNear(command.wz_rpm, fmaxf(0.0f, CHASSIS_SPIN_RPM_LOW - i * high_step));
+    }
+    input.yaw_target_rpm = -10.0f;
+    ChassisControl_Step(&input, &feedback, 0, &command);
+    ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+    AssertNear(command.wz_rpm, -10.0f * CHASSIS_TURN_FF);
+    input.spin = CHASSIS_SPIN_HIGH;
+    ChassisControl_Step(&input, &feedback, 0, &command);
+    ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+    AssertNear(command.wz_rpm, -10.0f * CHASSIS_TURN_FF + high_step);
+    input.enabled = 0;
+    ChassisControl_Step(&input, &feedback, 0, &command);
+    ChassisControl_ApplySpinRamp1ms(&ramp, &command);
+    AssertZeroForce(&command);
+}
+
 int main(void)  // 项目测试入口，运行底盘运动断言
 {
+    TestSpinRamp();
     ChassisInput input = {
         .vx_rpm = 1000.0f, .vy_rpm = 200.0f, .spin = CHASSIS_SPIN_OFF, .enabled = 1, .use_gimbal = 0};
     ChassisGimbalFeedback feedback = {0};
@@ -108,12 +166,35 @@ int main(void)  // 项目测试入口，运行底盘运动断言
         AssertNear(command.wz_rpm, sign * CHASSIS_FOLLOW_KP * CHASSIS_FOLLOW_TAPER_RAD * 0.25f);
         input.yaw_target_rpm = sign * 5.0f;
         ChassisControl_Step(&input, &feedback, 1000, &command);
-        AssertNear(command.wz_rpm, CHASSIS_FOLLOW_KP * feedback.relative_yaw_rad);
+        AssertNear(command.wz_rpm, CHASSIS_FOLLOW_KP * feedback.relative_yaw_rad +
+                                   CHASSIS_TURN_FF * input.yaw_target_rpm);
+        input.yaw_target_rpm = sign * 50.0f;
+        feedback.relative_yaw_rad = 0.0f;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, sign * 50.0f * CHASSIS_TURN_FF);
+        feedback.relative_yaw_rad = sign * PI_F / 4.0f;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, sign * CHASSIS_TURN_RPM_MAX);
+        ChassisControl_Step(&input, &feedback, 1101, &command);
+        AssertZeroForce(&command);
+        input.spin = CHASSIS_SPIN_LOW;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, CHASSIS_SPIN_RPM_LOW);
+        input.spin = CHASSIS_SPIN_HIGH;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, CHASSIS_SPIN_RPM_HIGH);
+        input.spin = CHASSIS_SPIN_OFF;
         input.yaw_target_rpm = 0.0f;
+        ChassisControl_Step(&input, &feedback, 1000, &command);
+        AssertNear(command.wz_rpm, sign * CHASSIS_FOLLOW_RPM_MAX);
         feedback.relative_yaw_rad = sign * (CHASSIS_FOLLOW_DEADBAND_RAD + CHASSIS_FOLLOW_TAPER_RAD);
         ChassisControl_Step(&input, &feedback, 1000, &command);
         AssertNear(command.wz_rpm, sign * CHASSIS_FOLLOW_KP * CHASSIS_FOLLOW_TAPER_RAD);
     }
+    input.yaw_target_rpm = NAN;
+    ChassisControl_Step(&input, &feedback, 1000, &command);
+    AssertZeroForce(&command);
+    input.yaw_target_rpm = 0.0f;
     input.vx_rpm = 1000.0f;
     input.spin = CHASSIS_SPIN_HIGH;
     feedback.relative_yaw_rad = -PI_F / 2.0f;

@@ -25,7 +25,8 @@ enum
     REMOTE_FORWARD = 2, // 前后
     REMOTE_STRAFE = 3,  // 左右
     REMOTE_SC = 4,      // 自旋
-    REMOTE_SD = 5       // 总使能
+    REMOTE_SD = 5,      // 总使能
+    REMOTE_SA = 6       // CH7，M2006 运行开关
 };
 
 typedef struct
@@ -36,6 +37,13 @@ typedef struct
     uint8_t valid;                         // 已经收到格式正确的帧，仍需结合 failsafe 与帧龄判断
     uint8_t failsafe;                      // 源遥控丢帧、失控或被发送端判为过期
 } RC_SBUS_Snapshot;
+
+// 与底盘的 SC2 档位边界一致。无效开关值不得开启高速自旋滤波。
+static inline bool gimbal_remote_high_spin(const RC_SBUS_Snapshot *remote)
+{
+    const uint16_t sc = remote->channels[REMOTE_SC];
+    return sc > 1358U && sc <= 1748U;
+}
 
 bool gimbal_remote_is_online(const RC_SBUS_Snapshot *remote, uint32_t now_ms);  // 项目函数，检查帧状态和接收时间
 bool gimbal_remote_is_enabled(const RC_SBUS_Snapshot *remote, uint32_t now_ms); // 项目函数，遥控在线且 SD 拨上时使能

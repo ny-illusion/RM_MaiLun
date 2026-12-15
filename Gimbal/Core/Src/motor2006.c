@@ -11,7 +11,8 @@
 #include "motor2006.h"
 #include "gimbal_can_bus.h"
 
-#define SA_CHANNEL        6U     // SA 对应 CH7，即 SBUS 数组下标 6
+#define M2006_PERIOD_MS   10U
+#define M2006_PHASE_MS    2U     // 避开启动时与双轴和板间帧同时提交
 #define SA_ON_THRESHOLD   1400U  // SA 通道高于此值时进入运行档
 #define FEEDBACK_MAX_MS   20U    // 转速反馈的最大帧龄，也是允许更新积分的最大周期间隔，单位 ms
 
@@ -32,8 +33,30 @@ static volatile struct
     bool seen;             // 收到第一帧有效反馈后置位
 } feedback;
 
-void Motor2006_ReadFeedback(const uint8_t data[8])  // 项目函数，在 CAN1 接收中断中记录 C610 转速
+// Gimbal 监视窗口可直接展开 m2006_debug。queued 只表示本地 CAN 邮箱接受了请求。
+static volatile struct
 {
+    uint16_t sa_raw;
+    bool sa_on;
+    bool enabled;
+    bool feedback_valid;
+    int16_t rpm;
+    int16_t requested_current;
+    bool queued;
+    uint32_t queue_failures;
+    uint32_t last_queued_ms;
+    uint32_t can1_rx_count;  // CAN1 上 0x207 的累计帧数，仅用于确认接线
+    uint32_t can2_rx_count;  // CAN2 上 0x207 的累计帧数，闭环只采用这一路
+} m2006_debug;
+
+void Motor2006_CountCAN1Frame(void)
+{
+    ++m2006_debug.can1_rx_count;
+}
+
+void Motor2006_ReadFeedback(const uint8_t data[8])  // CAN2 接收中断记录 C610 转速
+{
+    ++m2006_debug.can2_rx_count;
     feedback.rpm = (int16_t)(((uint16_t)data[2] << 8) | data[3]);  // 有符号转速，高字节在前
     feedback.received_ms = HAL_GetTick();  // HAL 库，记录本帧到达时间
     feedback.seen = true;
@@ -61,14 +84,21 @@ int16_t Motor2006_Current(const RC_SBUS_Snapshot *remote)  // 项目函数，根
     const uint32_t elapsed_ms = now - last_ms;
     last_ms = now;
     // 首帧未到、反馈过期、遥控失联或 SD 关闭时清除积分，输出零电流。
-    if (!seen || now - received_ms > FEEDBACK_MAX_MS ||
-        !gimbal_remote_is_enabled(remote, now))
+    const bool enabled = gimbal_remote_is_enabled(remote, now);
+    const bool feedback_valid = seen && now - received_ms <= FEEDBACK_MAX_MS;
+    const bool sa_on = remote->channels[REMOTE_SA] > SA_ON_THRESHOLD;
+    m2006_debug.sa_raw = remote->channels[REMOTE_SA];
+    m2006_debug.sa_on = sa_on;
+    m2006_debug.enabled = enabled;
+    m2006_debug.feedback_valid = feedback_valid;
+    m2006_debug.rpm = rpm;
+    if (!feedback_valid || !enabled)
     {
         integral = 0.0f;
         return 0;
     }
 
-    if (remote->channels[SA_CHANNEL] <= SA_ON_THRESHOLD)
+    if (!sa_on)
     {
         integral = 0.0f;  // 退出运行档，清除运行期间积累的电流给定
         if (rpm >= -speed_control.stop_band_rpm && rpm <= speed_control.stop_band_rpm) return 0;  // 接近静止时撤去制动
@@ -89,8 +119,24 @@ int16_t Motor2006_Current(const RC_SBUS_Snapshot *remote)  // 项目函数，根
 
 void Motor2006_Update(const RC_SBUS_Snapshot *remote, uint32_t now_ms)
 {
-    static uint32_t last_update_ms;
-    if (now_ms - last_update_ms < 10U) return;
-    last_update_ms = now_ms;
-    gimbal_can_send_motor2006_current(Motor2006_Current(remote));
+    static bool started;
+    static bool retry;
+    static uint32_t next_ms;
+    if (!started)
+    {
+        next_ms = now_ms + M2006_PHASE_MS;
+        started = true;
+    }
+    const bool due = (int32_t)(now_ms - next_ms) >= 0;
+    if (!due && !retry) return;
+    if (due) next_ms = now_ms + M2006_PERIOD_MS;
+
+    // 邮箱繁忙时下个调度周期补发一次，重新检查 SD、SA 和反馈，不缓存旧电流。
+    const int16_t current = Motor2006_Current(remote);
+    const bool queued = gimbal_can_send_motor2006_current(current);
+    retry = due && !queued;
+    m2006_debug.requested_current = current;
+    m2006_debug.queued = queued;
+    if (queued) m2006_debug.last_queued_ms = now_ms;
+    else ++m2006_debug.queue_failures;
 }
