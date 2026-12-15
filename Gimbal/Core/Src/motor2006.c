@@ -32,7 +32,7 @@ static volatile struct
     bool seen;             // 收到第一帧有效反馈后置位
 } feedback;
 
-void Motor2006_ReadFeedback(const uint8_t data[8])  // 项目函数，在 CAN2 接收中断中记录 C610 转速
+void Motor2006_ReadFeedback(const uint8_t data[8])  // 项目函数，在 CAN1 接收中断中记录 C610 转速
 {
     feedback.rpm = (int16_t)(((uint16_t)data[2] << 8) | data[3]);  // 有符号转速，高字节在前
     feedback.received_ms = HAL_GetTick();  // HAL 库，记录本帧到达时间

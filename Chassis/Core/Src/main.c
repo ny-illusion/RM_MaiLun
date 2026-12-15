@@ -61,6 +61,7 @@ int main(void)  // CubeMX 生成入口，项目在用户区轮询 IMU 并接收�
   /* USER CODE END SysInit */
     MX_GPIO_Init();  // CubeMX 生成，配置板上使用的 GPIO 引脚
     MX_CAN1_Init();  // CubeMX 生成，配置 CAN1 为 1 Mbit/s 标准工作模式
+    MX_CAN2_Init();
     MX_TIM6_Init();  // CubeMX 生成，配置 TIM6 为 1 ms 更新周期
     MX_SPI1_Init();  // CubeMX 生成，配置 BMI088 使用的 SPI1 主机
   /* USER CODE BEGIN 2 */
@@ -68,7 +69,11 @@ int main(void)  // CubeMX 生成入口，项目在用户区轮询 IMU 并接收�
     chassis_can_start();
     ChassisApp_Init();  // 项目函数，清零四轮控制状态并初始化指示灯
 
-    HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);  // HAL 库，开启 FIFO0 待接收消息通知
+    if (HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK ||
+        HAL_CAN_ActivateNotification(&hcan2, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
+    {
+        Error_Handler();
+    }
     HAL_TIM_Base_Start_IT(&htim6);  // HAL 库，启动 TIM6 周期中断
   /* USER CODE END 2 */
   /* USER CODE BEGIN WHILE */

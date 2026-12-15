@@ -4,7 +4,7 @@
   * @file stm32f4xx_it.c
   * @brief Cortex-M 异常与外设中断入口
   * @board 底盘板
-  * @vehicle_function 把系统滴答、CAN1 和 TIM6 事件送给 HAL
+  * @vehicle_function 把系统滴答、CAN1、CAN2 和 TIM6 事件送给 HAL
   * @inputs 向量表触发的异常或中断、对应外设句柄
   * @outputs HAL 滴答更新、外设 IRQ 分派及故障处理
   * @dependencies 启动向量表、CMSIS 和 STM32F4 HAL
@@ -41,6 +41,7 @@
 /* USER CODE BEGIN 0 */
 /* USER CODE END 0 */
 extern CAN_HandleTypeDef hcan1;
+extern CAN_HandleTypeDef hcan2;
 extern TIM_HandleTypeDef htim6;
 /* USER CODE BEGIN EV */
 /* USER CODE END EV */
@@ -141,6 +142,15 @@ void CAN1_RX0_IRQHandler(void)  // 中断向量入口，CubeMX 生成；CAN1 接
     HAL_CAN_IRQHandler(&hcan1);  // HAL 库，分派 CAN 中断
   /* USER CODE BEGIN CAN1_RX0_IRQn 1 */
   /* USER CODE END CAN1_RX0_IRQn 1 */
+}
+
+void CAN2_RX0_IRQHandler(void)  // 中断向量入口，CubeMX 生成；CAN2 接收 FIFO0
+{
+  /* USER CODE BEGIN CAN2_RX0_IRQn 0 */
+  /* USER CODE END CAN2_RX0_IRQn 0 */
+    HAL_CAN_IRQHandler(&hcan2);  // HAL 库，分派 CAN 中断
+  /* USER CODE BEGIN CAN2_RX0_IRQn 1 */
+  /* USER CODE END CAN2_RX0_IRQn 1 */
 }
 
 void TIM6_DAC_IRQHandler(void)  // 中断向量入口，CubeMX 生成；TIM6 更新与 DAC 共用

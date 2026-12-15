@@ -3,7 +3,7 @@
  * @brief 声明底盘电机驱动接口和轮电机 CAN 标识。
  * @board 底盘板
  * @vehicle_function 根据四轮转速反馈和目标转速计算各轮电流。
- * @inputs CAN1 四轮反馈、期望转速、使能和控制周期。
+ * @inputs CAN2 四轮反馈、期望转速、使能和控制周期。
  * @outputs 四轮电流帧。
  * @dependencies main.h 中的 CAN 类型与 chassis_motion_types.h。
  * @note CAN 接收回调写入轮速，TIM6 控制循环读取快照。

@@ -4,7 +4,7 @@
   * @file stm32f4xx_it.h
   * @brief Cortex-M 异常与外设中断入口的声明
   * @board 底盘板
-  * @vehicle_function 把系统滴答、CAN1 和 TIM6 事件送给 HAL
+  * @vehicle_function 把系统滴答、CAN1、CAN2 和 TIM6 事件送给 HAL
   * @inputs 向量表触发的异常或中断、对应外设句柄
   * @outputs 异常与中断处理函数的原始声明
   * @dependencies 启动向量表、CMSIS 和 STM32F4 HAL
@@ -48,6 +48,7 @@ extern "C"
     void PendSV_Handler(void);  // 中断向量入口，CubeMX 生成；可挂起系统服务
     void SysTick_Handler(void);  // 中断向量入口，CubeMX 生成；系统滴答
     void CAN1_RX0_IRQHandler(void);  // 中断向量入口，CubeMX 生成；CAN1 接收 FIFO0
+    void CAN2_RX0_IRQHandler(void);  // 中断向量入口，CubeMX 生成；CAN2 接收 FIFO0
     void TIM6_DAC_IRQHandler(void);  // 中断向量入口，CubeMX 生成；TIM6 更新与 DAC 共用
 /* USER CODE BEGIN EFP */
 /* USER CODE END EFP */

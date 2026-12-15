@@ -1,9 +1,9 @@
 /**
  * @file chassis_motor_driver.c
- * @brief 接收 CAN1 电机反馈并计算和发送电机驱动指令。
+ * @brief 接收 CAN2 电机反馈并计算和发送电机驱动指令。
  * @board 底盘板
  * @vehicle_function 根据四轮转速反馈和目标转速计算各轮电流。
- * @inputs CAN1 四轮反馈、期望转速、使能和控制周期。
+ * @inputs CAN2 四轮反馈、期望转速、使能和控制周期。
  * @outputs 四轮电流帧。
  * @dependencies STM32 HAL CAN、CMSIS 中断接口、数学库。
  * @note CAN 接收回调写入轮速，TIM6 控制循环读取快照。
@@ -121,5 +121,5 @@ void ChassisMotor_Update(const float target_rpm[CHASSIS_WHEEL_COUNT],  // 项目
     header.RTR = CAN_RTR_DATA;
     header.DLC = 8;
     uint32_t mailbox;
-    HAL_CAN_AddTxMessage(&hcan1, &header, data, &mailbox);  // HAL 库，将一帧交给硬件发送邮箱
+    HAL_CAN_AddTxMessage(&hcan2, &header, data, &mailbox);  // HAL 库，将一帧交给硬件发送邮箱
 }
