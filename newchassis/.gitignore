@@ -1,0 +1,11 @@
+# CMake / CubeMX 构建产物（与仓库根规则重复，留着保证子项目单独可用）
+build
+mx.scratch
+
+# 主机单元测试可执行文件
+*.exe
+
+# 编译依赖文件（工具链 -MMD -MP）与覆盖率产物
+*.d
+*.gcno
+*.gcda

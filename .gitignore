@@ -28,3 +28,10 @@ CMakeUserPresets.json
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# STM32CubeIDE managed build directories (newchassis / newgimbal open via .mxproject)
+Debug/
+Release/
+
+# STM32CubeMX scratch file left in the project root after editing a .ioc
+mx.scratch

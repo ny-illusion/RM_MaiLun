@@ -1,0 +1,43 @@
+{
+    "tasks": [
+        {
+            "type": "cmake",
+            "label": "STM32: 配置工程",
+            "command": "configure",
+            "problemMatcher": []
+        },
+        {
+            "type": "cmake",
+            "label": "STM32: 构建固件",
+            "command": "build",
+            "dependsOn": "STM32: 配置工程",
+            "targets": ["all"],
+            "problemMatcher": ["$gcc"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "type": "cppbuild",
+            "label": "C/C++: g++.exe 生成活动文件",
+            "command": "E:\\mingw64\\bin\\g++.exe",
+            "args": [
+                "-fdiagnostics-color=always",
+                "-g",
+                "${file}",
+                "-o",
+                "${fileDirname}\\${fileBasenameNoExtension}.exe"
+            ],
+            "options": {
+                "cwd": "${fileDirname}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build",
+            "detail": "仅用于独立的 PC 程序。STM32 固件请用“STM32: 构建固件”。"
+        }
+    ],
+    "version": "2.0.0"
+}
