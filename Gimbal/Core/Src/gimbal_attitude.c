@@ -22,6 +22,8 @@
 #define BMI088_GYRO_DPS_PER_COUNT (2000.0f / 32768.0f)  // 陀螺仪量程 ±2000 °/s
 #define IMU_CALIBRATION_SAMPLES 200U  // 5 ms 轮询时需要约 1 秒静止样本
 #define IMU_ACCEL_CORRECTION_S 0.5f  // 加速度计校正重力方向的时间常数
+#define SPIN_ACCEL_CORRECTION_S 2.0f  // 起转时放慢校正，防止逐渐增大的水平加速度被当作倾角
+#define SPIN_ACCEL_MAX_ERROR_DEG 3.0f  // 自旋中允许加速度方向偏离陀螺仪预测的最大角度
 #define DEG_PER_RAD 57.2957795f  // 每弧度对应的角度数
 
 typedef struct
@@ -134,10 +136,20 @@ static bool imu_calibrate_gyro(const float gyro[3], bool near_gravity, uint32_t 
     return gyro_calibration.samples == IMU_CALIBRATION_SAMPLES;
 }
 
-bool gimbal_attitude_update(uint32_t sample_ms, uint32_t elapsed_ms)
+static bool accel_matches_prediction(float accel_sq)
+{
+    // 合加速度即使接近 1 g，持续的水平加速度也可能使它偏离重力方向。
+    const float *a = imu_sample.accel_g;
+    const float dot = a[0] * up_vector[0] + a[1] * up_vector[1] + a[2] * up_vector[2];
+    const float min_cos = cosf(SPIN_ACCEL_MAX_ERROR_DEG / DEG_PER_RAD);
+    return dot >= min_cos * sqrtf(accel_sq * length_squared(up_vector));
+}
+
+bool gimbal_attitude_update(uint32_t sample_ms, uint32_t elapsed_ms, bool chassis_spinning)
 {
     const bool was_ready = gimbal_attitude.valid;
     gimbal_attitude.valid = false;  // 本轮成功解算后再将姿态标为有效
+    gimbal_attitude.accel_rejected = false;
     if (!imu_status.configured) return false;
 
     if (!read_motion_sample(&imu_sample)) return false;
@@ -150,24 +162,31 @@ bool gimbal_attitude_update(uint32_t sample_ms, uint32_t elapsed_ms)
     for (unsigned axis = 0; axis < 3U; ++axis)
         gyro[axis] = imu_sample.gyro_dps[axis] - gyro_calibration.bias_dps[axis];
 
-    if (!was_ready)
+    // 自旋时短暂丢样仍沿用最近的重力方向，避免恢复首帧把运动加速度直接当成水平参考。
+    const bool resume_spin = chassis_spinning && !was_ready &&
+                             sample_ms - gimbal_attitude.sample_ms <= GIMBAL_IMU_TIMEOUT_MS &&
+                             length_squared(up_vector) > 0.0f;
+    if (!was_ready && !resume_spin)
     {
         if (!near_gravity) return false;  // 初次有效采样或恢复采样时，用静态加速度建立重力参考
         memcpy(up_vector, imu_sample.accel_g, sizeof(up_vector));
     }
     else
     {
-        const float dt = (float)elapsed_ms * 0.001f;
+        const uint32_t step_ms = resume_spin ? sample_ms - gimbal_attitude.sample_ms : elapsed_ms;
+        const float dt = (float)step_ms * 0.001f;
         const float angle_step = dt / DEG_PER_RAD;  // 与角速度相乘得到本次转过的弧度
         // 把世界向上向量更新到旋转后的板载坐标系，变化方向为 −ω × up。
         const float x = up_vector[0], y = up_vector[1], z = up_vector[2];
         up_vector[0] += (y * gyro[2] - z * gyro[1]) * angle_step;
         up_vector[1] += (z * gyro[0] - x * gyro[2]) * angle_step;
         up_vector[2] += (x * gyro[1] - y * gyro[0]) * angle_step;
-        if (near_gravity)
+        gimbal_attitude.accel_rejected = chassis_spinning && near_gravity && !accel_matches_prediction(accel_sq);
+        if (near_gravity && !gimbal_attitude.accel_rejected)
         {
             const float magnitude = sqrtf(accel_sq);
-            const float weight = dt / (IMU_ACCEL_CORRECTION_S + dt);  // 互补滤波，逐步用加速度修正陀螺仪积分漂移
+            const float correction_s = chassis_spinning ? SPIN_ACCEL_CORRECTION_S : IMU_ACCEL_CORRECTION_S;
+            const float weight = dt / (correction_s + dt);
             for (unsigned axis = 0; axis < 3U; ++axis)
                 up_vector[axis] += weight * (imu_sample.accel_g[axis] / magnitude - up_vector[axis]);
         }

@@ -1,6 +1,6 @@
 /**
  * @file gimbal_can_bus.h
- * @brief CAN1 连接 Pitch、Yaw、M2006 和底盘。
+ * @brief CAN1 连接 Pitch、Yaw 和底盘，CAN2 单独连接 M2006。
  * @board 云台板
  * @inputs 电机反馈、底盘角速度、电机给定和遥控快照。
  * @outputs 两轴电压帧、M2006 电流帧和底盘遥控帧。
@@ -35,11 +35,11 @@ typedef struct
     bool gyro_received;
 } YawFeedback;
 
-void gimbal_can_start(void);  // 启动 CAN1 和接收中断
+void gimbal_can_start(void);  // 启动 CAN1、CAN2 和各自的接收中断
 void gimbal_can_read_yaw(YawFeedback *feedback);
 bool gimbal_can_read_pitch(PitchMotorFeedback *feedback);  // 项目函数，复制最近一帧反馈，首次收帧前返回 false
 bool gimbal_can_send_axis_voltages(int16_t pitch_voltage, int16_t yaw_voltage);  // CAN1 同帧提交两轴给定
-void gimbal_can_send_motor2006_current(int16_t current);  // CAN1 发送 7 号 C610 电流给定
+bool gimbal_can_send_motor2006_current(int16_t current);  // true 表示 7 号 C610 给定已提交到 CAN2 发送邮箱
 void gimbal_can_forward_remote(const RC_SBUS_Snapshot *remote, uint32_t now_ms, bool yaw_ready);
 
 extern volatile PitchMotorFeedback pitch_motor_feedback;  // CAN 中断写入，主循环用 gimbal_can_read_pitch 复制整帧

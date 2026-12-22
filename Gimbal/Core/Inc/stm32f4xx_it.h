@@ -4,7 +4,7 @@
   * @file stm32f4xx_it.h
   * @brief Cortex-M 异常与外设中断入口的声明
   * @board 云台板
-  * @vehicle_function 把系统滴答、CAN1、USART1 和 TIM6 事件送给 HAL
+  * @vehicle_function 把系统滴答、CAN1、CAN2、USART1、USART3 和 TIM6 事件送给 HAL
   * @inputs 向量表触发的异常或中断、对应外设句柄
   * @outputs 异常与中断处理函数的原始声明
   * @dependencies 启动向量表、CMSIS 和 STM32F4 HAL
@@ -63,6 +63,7 @@ void CAN1_RX0_IRQHandler(void);
 void USART1_IRQHandler(void);
 void USART3_IRQHandler(void);
 void TIM6_DAC_IRQHandler(void);
+void CAN2_RX0_IRQHandler(void);
 /* USER CODE BEGIN EFP */
 /* USER CODE END EFP */
 

@@ -4,7 +4,7 @@
   * @file stm32f4xx_it.c
   * @brief Cortex-M 异常与外设中断入口
   * @board 云台板
-  * @vehicle_function 把系统滴答、CAN1、USART1 和 TIM6 事件送给 HAL
+  * @vehicle_function 把系统滴答、CAN1、CAN2、USART1、USART3 和 TIM6 事件送给 HAL
   * @inputs 向量表触发的异常或中断、对应外设句柄
   * @outputs HAL 滴答更新、外设 IRQ 分派及故障处理
   * @dependencies 启动向量表、CMSIS 和 STM32F4 HAL
@@ -58,6 +58,7 @@
 
 /* External variables --------------------------------------------------------*/
 extern CAN_HandleTypeDef hcan1;
+extern CAN_HandleTypeDef hcan2;
 extern TIM_HandleTypeDef htim6;
 extern UART_HandleTypeDef huart1;
 extern UART_HandleTypeDef huart3;
@@ -239,6 +240,20 @@ void TIM6_DAC_IRQHandler(void)
   HAL_TIM_IRQHandler(&htim6);
   /* USER CODE BEGIN TIM6_DAC_IRQn 1 */
   /* USER CODE END TIM6_DAC_IRQn 1 */
+}
+
+/**
+  * @brief This function handles CAN2 RX0 interrupts.
+  */
+void CAN2_RX0_IRQHandler(void)
+{
+  /* USER CODE BEGIN CAN2_RX0_IRQn 0 */
+
+  /* USER CODE END CAN2_RX0_IRQn 0 */
+  HAL_CAN_IRQHandler(&hcan2);
+  /* USER CODE BEGIN CAN2_RX0_IRQn 1 */
+
+  /* USER CODE END CAN2_RX0_IRQn 1 */
 }
 
 /* USER CODE BEGIN 1 */

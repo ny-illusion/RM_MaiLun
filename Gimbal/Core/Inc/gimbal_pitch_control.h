@@ -32,6 +32,10 @@ typedef struct
 #define PITCH_STICK_DIRECTION    1.0f   // 原始值增大时后仰，摇杆方向相反时改为 −1
 
 extern volatile float pitch_target_deg;  // CH2 给出的目标俯仰角，单位 °
+extern volatile bool pitch_control_enabled;  // 本轮通过遥控和反馈检查，允许输出
+extern volatile uint16_t pitch_control_encoder;  // 与本轮控制给定对应的编码器快照
+extern volatile int16_t pitch_control_rpm;  // 同一帧 0x209 的转速和转矩电流
+extern volatile int16_t pitch_control_current_raw;
 
 int16_t gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t elapsed_ms);  // 返回本轮俯仰电压给定
 

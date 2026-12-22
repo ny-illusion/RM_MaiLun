@@ -3,6 +3,7 @@
 // 仅用于把原 Gimbal 的 C 模块与底盘 C++ 模块放进同一个 PC 测试进程。
 #include <stdint.h>
 #define hcan1 peer_hcan1
+#define hcan2 peer_hcan2
 #define HAL_CAN_RxFifo0MsgPendingCallback peer_rx
 typedef enum { HAL_OK, HAL_ERROR } HAL_StatusTypeDef;
 enum { USART3 = 3, CAN_RX_FIFO0 = 0, CAN_ID_STD = 0, CAN_RTR_DATA = 0,
@@ -10,8 +11,9 @@ enum { USART3 = 3, CAN_RX_FIFO0 = 0, CAN_ID_STD = 0, CAN_RTR_DATA = 0,
        CAN_FILTER_FIFO0 = 0, CAN_FILTER_ENABLE = 1, CAN_IT_RX_FIFO0_MSG_PENDING = 2 };
 typedef struct { int Instance; } UART_HandleTypeDef;
 typedef struct { struct { uint32_t TIR; } sTxMailBox[3]; } CAN_TypeDef;
-extern CAN_TypeDef peer_can;
+extern CAN_TypeDef peer_can, peer_can2;
 #define CAN1 (&peer_can)
+#define CAN2 (&peer_can2)
 #define POSITION_VAL(value) __builtin_ctz(value)
 typedef struct { CAN_TypeDef* Instance; } CAN_HandleTypeDef;
 typedef struct { uint32_t StdId, IDE, RTR, DLC; } CAN_RxHeaderTypeDef;

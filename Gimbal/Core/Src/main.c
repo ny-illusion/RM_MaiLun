@@ -42,10 +42,39 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+typedef struct
+{
+    bool valid;
+    uint16_t encoder;
+    int16_t voltage;
+    int16_t rpm;
+    int16_t current_raw;
+} PitchFollowSample;
+
+typedef struct
+{
+    uint32_t samples;
+    uint32_t accel_rejected;
+    uint32_t control_inactive;
+    uint32_t can_send_failed;
+    uint16_t max_encoder;
+    float target_deg;
+    float pitch_deg;
+    int16_t voltage;
+    int16_t rpm;
+    int16_t current_raw;
+    float pitch_rate_dps;
+    PitchFollowSample follow;     // 进入高档前的水平保持读数
+    uint32_t limit_samples;       // 持续负限幅且转速接近零的采样次数
+    float limit_current_avg;      // 这些采样的有符号转矩电流原始值均值
+} PitchSpinDebug;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define SPIN_SC_THRESHOLD 1358U  // newchassis 的 SC_ON，中档仍然跟随
+#define SPIN_MIN_RPM 10.0f       // 确认底盘已转动，排除静止时的零偏
+#define SPIN_GYRO_TIMEOUT_MS 20U
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -55,6 +84,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+// Live Watch 查看上一次自旋。退出高档后保留统计和最靠后时的读数。
+static volatile PitchSpinDebug pitch_spin_debug;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -64,6 +95,81 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static bool chassis_is_spinning(const RC_SBUS_Snapshot *remote)
+{
+    YawFeedback yaw;
+    gimbal_can_read_yaw(&yaw);
+    const uint32_t now_ms = HAL_GetTick();
+    return gimbal_remote_is_enabled(remote, now_ms) && yaw.gyro_received &&
+           now_ms - yaw.gyro_ms <= SPIN_GYRO_TIMEOUT_MS &&
+           (yaw.chassis_rpm >= SPIN_MIN_RPM || yaw.chassis_rpm <= -SPIN_MIN_RPM);
+}
+
+static void record_pitch_spin(bool high_gear, bool spinning, int16_t voltage, bool sent)
+{
+    // 同一高档期间即使反馈短暂中断，也不清空已经记录的异常。
+    static bool recording;
+    static PitchFollowSample follow;
+    static uint32_t limit_since_ms;
+    static bool at_limit;
+    const bool slow = pitch_control_rpm >= -2 && pitch_control_rpm <= 2;
+    const bool negative_limit = spinning && sent && pitch_control_enabled &&
+                                voltage == -(int16_t)PITCH_VOLTAGE_LIMIT;
+    if (!negative_limit) at_limit = false;
+    if (!high_gear)
+    {
+        recording = false;
+        follow = (PitchFollowSample){0};
+        if (pitch_control_enabled && sent && slow && pitch_target_deg == 0.0f &&
+            gimbal_attitude.pitch_deg >= -2.0f && gimbal_attitude.pitch_deg <= 2.0f)
+        {
+            follow = (PitchFollowSample){
+                .valid = true, .encoder = pitch_control_encoder, .voltage = voltage,
+                .rpm = pitch_control_rpm, .current_raw = pitch_control_current_raw,
+            };
+        }
+    }
+    if (!spinning) return;
+    if (!recording)
+    {
+        pitch_spin_debug = (PitchSpinDebug){.follow = follow};
+        recording = true;
+    }
+
+    ++pitch_spin_debug.samples;
+    if (gimbal_attitude.accel_rejected) ++pitch_spin_debug.accel_rejected;
+    if (!sent) ++pitch_spin_debug.can_send_failed;
+    if (!pitch_control_enabled)
+    {
+        ++pitch_spin_debug.control_inactive;
+        return;
+    }
+    const uint16_t encoder = pitch_control_encoder;
+    if (encoder >= pitch_spin_debug.max_encoder)
+    {
+        pitch_spin_debug.max_encoder = encoder;
+        pitch_spin_debug.target_deg = pitch_target_deg;
+        pitch_spin_debug.pitch_deg = gimbal_attitude.pitch_deg;
+        pitch_spin_debug.voltage = voltage;
+        pitch_spin_debug.rpm = pitch_control_rpm;
+        pitch_spin_debug.current_raw = pitch_control_current_raw;
+        pitch_spin_debug.pitch_rate_dps = gimbal_attitude.pitch_rate_dps;
+    }
+
+    // 反馈先于本轮命令。等负限幅持续超过反馈有效期，再统计近静止时的电流。
+    if (negative_limit)
+    {
+        if (!at_limit) limit_since_ms = gimbal_attitude.sample_ms;
+        at_limit = true;
+        if (slow && gimbal_attitude.sample_ms - limit_since_ms > 20U)
+        {
+            ++pitch_spin_debug.limit_samples;
+            pitch_spin_debug.limit_current_avg +=
+                (pitch_control_current_raw - pitch_spin_debug.limit_current_avg) / pitch_spin_debug.limit_samples;
+        }
+    }
+}
+
 static void update_sd_leds(bool enabled)  // 项目函数，根据本周期的 SD 总使能更新红绿灯
 {
     HAL_GPIO_WritePin(GPIOH, GPIO_PIN_11, enabled ? GPIO_PIN_SET : GPIO_PIN_RESET);  // PH11 绿灯，使能时亮
@@ -83,11 +189,16 @@ static void update_gimbal(void)  // 项目函数，每毫秒最多复制一次�
     if (elapsed_ms >= GIMBAL_IMU_PERIOD_MS)
     {
         last_sample_ms = last_update_ms;
-        gimbal_attitude_update(last_sample_ms, elapsed_ms);
+        const uint16_t sc = remote.channels[REMOTE_SC];
+        const bool high_gear = sc > SPIN_SC_THRESHOLD && sc <= 1748U;
+        const bool spinning = high_gear && chassis_is_spinning(&remote);
+        gimbal_attitude_update(last_sample_ms, elapsed_ms, spinning);
         const int16_t pitch_voltage = gimbal_pitch_control_update(&remote, elapsed_ms);
         const int16_t yaw_voltage = gimbal_yaw_control_update(&remote, elapsed_ms);
-        if (!gimbal_can_send_axis_voltages(pitch_voltage, yaw_voltage))
+        const bool sent = gimbal_can_send_axis_voltages(pitch_voltage, yaw_voltage);
+        if (!sent)
             gimbal_yaw_control_reset_integral();
+        record_pitch_spin(high_gear, spinning, pitch_voltage, sent);
     }
 
     const uint32_t now_ms = HAL_GetTick();  // SPI 采样可能跨毫秒
@@ -129,6 +240,7 @@ int main(void)
   MX_TIM6_Init();
   MX_TIM1_Init();
   MX_SPI1_Init();
+  MX_CAN2_Init();
   MX_USART1_UART_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */

@@ -1,6 +1,6 @@
 /**
  * @file gimbal_can_bus.c
- * @brief CAN1 连接 Pitch、Yaw、M2006 和底盘。
+ * @brief CAN1 连接 Pitch、Yaw 和底盘，CAN2 单独连接 M2006。
  * @board 云台板
  * @vehicle_function 在云台板收发三个电机的数据，并与底盘交换遥控和角速度。
  * @inputs CAN 接收帧、电机给定和遥控快照。
@@ -20,6 +20,7 @@
 #define CHASSIS_GYRO_ID      0x303U
 #define CHASSIS_REMOTE_ID    0x301U
 #define CHASSIS_REMOTE_PERIOD_MS 10U
+#define CAN2_FIRST_FILTER_BANK 14U  // 共享过滤器中 0～13 属于 CAN1，14～27 属于 CAN2
 
 volatile PitchMotorFeedback pitch_motor_feedback;
 static volatile YawFeedback yaw_feedback;
@@ -31,7 +32,7 @@ static HAL_StatusTypeDef configure_rx_filter(CAN_HandleTypeDef *hcan,
     const uint32_t id_high = std_id << 5U;
     CAN_FilterTypeDef filter = {
         .FilterBank = bank,
-        .SlaveStartFilterBank = 14U,//分界线
+        .SlaveStartFilterBank = CAN2_FIRST_FILTER_BANK,
         .FilterMode = CAN_FILTERMODE_IDLIST,
         .FilterScale = CAN_FILTERSCALE_32BIT,
         .FilterIdHigh = id_high,
@@ -50,9 +51,11 @@ void gimbal_can_start(void)
     if (configure_rx_filter(&hcan1, 0U, PITCH_FEEDBACK_ID) != HAL_OK ||
         configure_rx_filter(&hcan1, 1U, YAW_FEEDBACK_ID) != HAL_OK ||
         configure_rx_filter(&hcan1, 2U, CHASSIS_GYRO_ID) != HAL_OK ||
-        configure_rx_filter(&hcan1, 3U, MOTOR2006_FEEDBACK_ID) != HAL_OK ||
+        configure_rx_filter(&hcan2, CAN2_FIRST_FILTER_BANK, MOTOR2006_FEEDBACK_ID) != HAL_OK ||
         HAL_CAN_Start(&hcan1) != HAL_OK ||
-        HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
+        HAL_CAN_Start(&hcan2) != HAL_OK ||
+        HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK ||
+        HAL_CAN_ActivateNotification(&hcan2, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
     {
         Error_Handler();
     }
@@ -63,9 +66,16 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)//can回调
     CAN_RxHeaderTypeDef rx_header;
     uint8_t payload[8];
 
-    if (hcan->Instance != CAN1) return;
     if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, payload) != HAL_OK) return;
     if (rx_header.IDE != CAN_ID_STD || rx_header.RTR != CAN_RTR_DATA) return;
+    if (hcan->Instance == CAN2)
+    {
+        if (rx_header.StdId == MOTOR2006_FEEDBACK_ID && rx_header.DLC == 8U)
+            Motor2006_ReadFeedback(payload);
+        return;
+    }
+    if (hcan->Instance != CAN1) return;
+
     if (rx_header.StdId == CHASSIS_GYRO_ID && rx_header.DLC == 2U)
     {
         const int16_t raw = (int16_t)(((uint16_t)payload[0] << 8) | payload[1]);
@@ -84,12 +94,6 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)//can回调
         yaw_feedback.rpm = (int16_t)(((uint16_t)payload[2] << 8) | payload[3]);
         yaw_feedback.motor_ms = HAL_GetTick();
         yaw_feedback.motor_received = true;
-        return;
-    }
-
-    if (rx_header.StdId == MOTOR2006_FEEDBACK_ID)
-    {
-        Motor2006_ReadFeedback(payload);
         return;
     }
 
@@ -163,12 +167,12 @@ bool gimbal_can_send_axis_voltages(int16_t pitch_voltage, int16_t yaw_voltage)
 }
 
 // 发送m2006电流
-void gimbal_can_send_motor2006_current(int16_t current)
+bool gimbal_can_send_motor2006_current(int16_t current)
 {
     static uint32_t last_mailbox;
     const uint16_t raw = (uint16_t)current;
     uint8_t payload[8] = {[4] = (uint8_t)(raw >> 8), [5] = (uint8_t)raw};
-    send_can_frame(&hcan1, MOTOR2006_COMMAND_ID, payload, &last_mailbox);
+    return send_can_frame(&hcan2, MOTOR2006_COMMAND_ID, payload, &last_mailbox);
 }
 
 //发送遥控给底盘

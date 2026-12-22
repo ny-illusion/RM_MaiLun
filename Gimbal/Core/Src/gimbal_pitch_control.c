@@ -49,6 +49,10 @@ static const PitchStickConfig pitch_stick = {
 };
 
 volatile float pitch_target_deg;  // CH2 当前给出的对地目标角，单位 °
+volatile bool pitch_control_enabled;
+volatile uint16_t pitch_control_encoder;
+volatile int16_t pitch_control_rpm;
+volatile int16_t pitch_control_current_raw;
 
 static float integral_voltage;  // 跨控制周期保留的积分给定
 static float gravity_scale;  // 当前已加上的重力补偿比例，范围 0～1
@@ -122,7 +126,11 @@ static int16_t calculate_pitch_voltage(uint16_t encoder, uint32_t elapsed_ms, bo
 int16_t gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t elapsed_ms)
 {
     PitchMotorFeedback motor;
-    if (!gimbal_can_read_pitch(&motor)) return 0;  // 首帧到达前，双轴报文中的 Pitch 给定为零
+    if (!gimbal_can_read_pitch(&motor))
+    {
+        pitch_control_enabled = false;
+        return 0;
+    }
 
     const uint32_t now_ms = HAL_GetTick();  // SPI 采样可能耗时，用当前时间判断遥控和电机反馈是否过期
     const bool feedback_valid = gimbal_attitude.valid &&
@@ -131,6 +139,10 @@ int16_t gimbal_pitch_control_update(const RC_SBUS_Snapshot *remote, uint32_t ela
                                 motor.encoder < PITCH_ENCODER_COUNTS &&
                                 now_ms - motor.received_ms <= pitch_timing.feedback_max_ms;
     const bool enabled = feedback_valid && gimbal_remote_is_enabled(remote, now_ms);
+    pitch_control_enabled = enabled && PITCH_MOTOR_SIGN != 0;
+    pitch_control_encoder = motor.encoder;
+    pitch_control_rpm = motor.rpm;
+    pitch_control_current_raw = motor.torque_current_raw;
     pitch_target_deg = enabled ? pitch_target_from_stick(remote->channels[REMOTE_PITCH]) : 0.0f;
     return calculate_pitch_voltage(motor.encoder, elapsed_ms, enabled, pitch_target_deg);
 }

@@ -7,13 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-CAN_TypeDef peer_can;
+CAN_TypeDef peer_can, peer_can2;
 CAN_HandleTypeDef hcan1 = {CAN1};
+CAN_HandleTypeDef hcan2 = {CAN2};
 volatile GimbalAttitude gimbal_attitude;
 static UART_HandleTypeDef uart = {USART3};
 static uint8_t* uart_byte;
 static uint32_t ms;
-static bool accepts[2048];
+static bool accepts[2][2048];
 static CAN_RxHeaderTypeDef rx;
 static const uint8_t* rx_data;
 static uint8_t* remote_data;
@@ -28,17 +29,20 @@ void HAL_UART_Receive_IT(UART_HandleTypeDef* port, uint8_t* data, uint16_t lengt
 }
 HAL_StatusTypeDef HAL_CAN_ConfigFilter(CAN_HandleTypeDef* bus, const CAN_FilterTypeDef* f)
 {
-    assert(bus == &hcan1 && f->FilterBank < f->SlaveStartFilterBank);
+    const bool second = bus == &hcan2;
+    assert(second || bus == &hcan1);
+    assert(f->SlaveStartFilterBank == 14 && f->FilterBank < 28);
+    assert((f->FilterBank >= f->SlaveStartFilterBank) == second);
     assert(f->FilterMode == CAN_FILTERMODE_IDLIST && f->FilterScale == CAN_FILTERSCALE_32BIT);
     assert(f->FilterActivation == CAN_FILTER_ENABLE && f->FilterFIFOAssignment == CAN_FILTER_FIFO0);
-    accepts[f->FilterIdHigh >> 5] = true;
-    accepts[f->FilterMaskIdHigh >> 5] = true;
+    accepts[second][f->FilterIdHigh >> 5] = true;
+    accepts[second][f->FilterMaskIdHigh >> 5] = true;
     return HAL_OK;
 }
-HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef* bus) { assert(bus == &hcan1); return HAL_OK; }
+HAL_StatusTypeDef HAL_CAN_Start(CAN_HandleTypeDef* bus) { assert(bus == &hcan1 || bus == &hcan2); return HAL_OK; }
 HAL_StatusTypeDef HAL_CAN_ActivateNotification(CAN_HandleTypeDef* bus, uint32_t it)
 {
-    assert(bus == &hcan1 && it == CAN_IT_RX_FIFO0_MSG_PENDING);
+    assert((bus == &hcan1 || bus == &hcan2) && it == CAN_IT_RX_FIFO0_MSG_PENDING);
     return HAL_OK;
 }
 HAL_StatusTypeDef HAL_CAN_GetRxMessage(CAN_HandleTypeDef* bus, uint32_t fifo,
@@ -73,10 +77,11 @@ void peer_start(void)
 {
     RC_SBUS_Start(&uart);
     gimbal_can_start();
+    assert(accepts[1][0x207] && !accepts[0][0x207]);
 }
 void peer_receive(uint32_t id, const uint8_t* data, uint32_t length)
 {
-    assert(id < 2048 && accepts[id] && length <= 8);
+    assert(id < 2048 && accepts[0][id] && length <= 8);
     rx = (CAN_RxHeaderTypeDef){id, CAN_ID_STD, CAN_RTR_DATA, length};
     rx_data = data;
     HAL_CAN_RxFifo0MsgPendingCallback(&hcan1);

@@ -32,12 +32,13 @@ typedef struct
     float yaw_rate_dps;    // 对地航向变化率，逆时针为正，单位 °/s
     uint32_t sample_ms;    // 本轮采样开始时间
     bool valid;            // 两轴共用的本轮姿态有效标志
+    bool accel_rejected;   // 自旋中加速度方向与陀螺仪预测不符，本轮未用于校正
 } GimbalAttitude;
 
 extern volatile ImuStatus imu_status;           // 上电时更新的芯片诊断信息
 extern volatile GimbalAttitude gimbal_attitude;
 
 void gimbal_attitude_start(void);  // 项目函数，在 SPI1 初始化之后配置 BMI088
-bool gimbal_attitude_update(uint32_t sample_ms, uint32_t elapsed_ms);
+bool gimbal_attitude_update(uint32_t sample_ms, uint32_t elapsed_ms, bool chassis_spinning);
 
 #endif
