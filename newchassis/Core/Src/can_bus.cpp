@@ -1,10 +1,11 @@
-#include "can_bus.h"
+#include "can_bus.hpp"
 
 #include "can.h"
-#include "dbus_snapshot.h"
-#include "dbus_unpack.h"
-#include "gimbal_feedback.h"
+#include "dbus_snapshot.hpp"
+#include "dbus_unpack.hpp"
+#include "gimbal_feedback.hpp"
 #include "motor_can.hpp"
+#include <cstdint>
 
 #define YAW_ENCODER_COUNTS 8192U
 #define YAW_ENCODER_ZERO 3000
@@ -12,10 +13,10 @@
 #define YAW_FEEDBACK_CAN_ID 0x20AU
 #define CAN2_FIRST_FILTER_BANK 14U
 
-static HAL_StatusTypeDef can_bus_config_rx_pair(CAN_HandleTypeDef *hcan,
-                                                uint32_t bank,
-                                                uint32_t first_id,
-                                                uint32_t second_id)
+static HAL_StatusTypeDef can_bus_config_rx_pair(CAN_HandleTypeDef* hcan,
+                                                std::uint32_t bank,
+                                                std::uint32_t first_id,
+                                                std::uint32_t second_id)
 {
     CAN_FilterTypeDef filter{};
     filter.SlaveStartFilterBank = CAN2_FIRST_FILTER_BANK;
@@ -31,13 +32,11 @@ static HAL_StatusTypeDef can_bus_config_rx_pair(CAN_HandleTypeDef *hcan,
 
 void can_bus_start(void)
 {
-    using chassis::motor_can::kFirstFeedbackId;
-    using chassis::motor_can::kLastFeedbackId;
     if (can_bus_config_rx_pair(&hcan1, 0U, SBUS_CAN_ID, YAW_FEEDBACK_CAN_ID) != HAL_OK ||
         can_bus_config_rx_pair(&hcan2, CAN2_FIRST_FILTER_BANK,
-                               kFirstFeedbackId, kFirstFeedbackId + 1U) != HAL_OK ||
+                               MOTOR_CAN_FIRST_ID, MOTOR_CAN_FIRST_ID + 1U) != HAL_OK ||
         can_bus_config_rx_pair(&hcan2, CAN2_FIRST_FILTER_BANK + 1U,
-                               kLastFeedbackId - 1U, kLastFeedbackId) != HAL_OK ||
+                               MOTOR_CAN_LAST_ID - 1U, MOTOR_CAN_LAST_ID) != HAL_OK ||
         HAL_CAN_Start(&hcan1) != HAL_OK ||
         HAL_CAN_Start(&hcan2) != HAL_OK)
     {
@@ -45,10 +44,10 @@ void can_bus_start(void)
     }
 }
 
-extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
+extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef* hcan)
 {
     CAN_RxHeaderTypeDef header;
-    uint8_t data[8];
+    std::uint8_t data[8];
 
     if (hcan->Instance != CAN1 && hcan->Instance != CAN2)
         return;
@@ -62,7 +61,7 @@ extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 
         if (hcan->Instance == CAN2)
         {
-            chassis::motor_can::receive(header.StdId, data);
+            motor_can_rx(header.StdId, data);
             continue;
         }
 
@@ -72,11 +71,13 @@ extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
         }
         else if (header.StdId == YAW_FEEDBACK_CAN_ID)
         {
-            const uint16_t raw = (uint16_t)(((uint16_t)data[0] << 8) | (uint16_t)data[1]);
+            const std::uint16_t raw = static_cast<std::uint16_t>(
+                (static_cast<std::uint16_t>(data[0]) << 8) | data[1]);
             if (raw < YAW_ENCODER_COUNTS)
             {
-                const int32_t delta = (int32_t)raw - YAW_ENCODER_ZERO;
-                gimbal_feedback_set((float)delta * (6.28318531f / (float)YAW_ENCODER_COUNTS));
+                const std::int32_t delta = static_cast<std::int32_t>(raw) - YAW_ENCODER_ZERO;
+                gimbal_feedback_set(static_cast<float>(delta) *
+                                    (6.28318531f / static_cast<float>(YAW_ENCODER_COUNTS)));
             }
         }
     }

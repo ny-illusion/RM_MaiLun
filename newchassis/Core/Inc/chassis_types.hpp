@@ -1,7 +1,6 @@
-#ifndef CHASSIS_TYPES_H
-#define CHASSIS_TYPES_H
+#pragma once
 
-#include <stdint.h>
+#include <cstdint>
 
 typedef enum
 {
@@ -22,9 +21,6 @@ typedef struct
 typedef struct
 {
     float yaw_rel_rad;             // 云台偏航角
-    uint32_t last_update_ms;
-    uint8_t valid;
+    std::uint32_t last_update_ms;
+    std::uint8_t valid;
 } gimbal_feedback_t;
-
-#endif
-

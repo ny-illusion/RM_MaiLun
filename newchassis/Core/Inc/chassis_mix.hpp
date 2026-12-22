@@ -1,40 +1,35 @@
-#ifndef CHASSIS_MIX_HPP
-#define CHASSIS_MIX_HPP
+#pragma once
 
-#include "chassis_types.h"
-#include <array>
+#include "chassis_types.hpp"
 
-namespace chassis
+// 四个轮子按左前、右前、右后、左后排列，对应 CAN ID 0x201～0x204。
+#define MOTOR_COUNT 4
+
+struct MailunConfig_t
 {
-struct MecanumConfig
-{
-    float wheel_radius_m{};    // 车轮有效半径
-    float half_wheelbase_m{};  // 前后轮轴距的一半
-    float half_track_m{};      // 左右轮距的一半
+    float wheel_r{};    // 车轮有效半径
+    float wheelbase_half{};  // 前后轮轴距的一半
+    float wheel_half{};      // 左右轮距的一半
     float gear_ratio{};        // 电机转子转速 / 车轮转速
-    float max_motor_rpm{};     // 单个电机转子的转速上限
+    float motor_rpm_max{};     // 单个电机转子的转速上限
 };
 
-struct MotorTargets
+struct MotorTargets_t
 {
-    // 左前、右前、右后、左后，对应 CAN 0x201～0x204，已计入安装方向。
-    std::array<float, 4> rpm{};
+    float rpm[MOTOR_COUNT]{};  // 电机目标转速，已计入安装方向。
     bool enabled{};  // false 时速度环应停用，区别于使能下的零速目标。
 };
 
-class MecanumMixer
+class Mailunsolve
 {
 public:
-    explicit MecanumMixer(const MecanumConfig& config) noexcept;
+    Mailunsolve(const MailunConfig_t& config);
 
     // 输入已在底盘坐标系中，前、左、逆时针为正。
-    [[nodiscard]] MotorTargets mix(const chassis_command_t& command) const noexcept;
+    void solve(const chassis_command_t& command, MotorTargets_t& targets);
 
 private:
-    float yaw_arm_m_{};
-    float motor_rpm_per_mps_{};
-    float max_motor_rpm_{};
+    float chassis_arm{};
+    float mps_rpm{};
+    float motor_rpm_max{};
 };
-} // namespace chassis
-
-#endif

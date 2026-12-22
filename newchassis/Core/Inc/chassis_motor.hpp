@@ -1,35 +1,41 @@
-#ifndef CHASSIS_MOTOR_HPP
-#define CHASSIS_MOTOR_HPP
+#pragma once
 
 #include "chassis_mix.hpp"
-#include <array>
-#include <cstdint>
+#include <stdint.h>
 
-namespace chassis
+// 四个底盘电机共用的速度 PI 参数
+struct MotorParam_t
 {
-struct MotorSample
-{
-    std::uint32_t last_update_ms{};
-    std::int16_t rpm{};  // 电机转子转速，符号与 MotorTargets 一致
-    bool valid{};
+    float KP{5.0f};                   // 比例系数
+    float KI{20.0f};                  // 积分系数，设为 0 时清除积分
+    float PidLimit{8000.0f};          // 积分项限幅
+    float CurrentLimit{4000.0f};      // 电调电流指令限幅
+    uint32_t FeedbackTimeout{20U};    // 电机反馈超时，ms
 };
 
-using MotorFeedback = std::array<MotorSample, 4>;
-using MotorCurrents = std::array<std::int16_t, 4>;  // 电调协议的原始电流指令值
+inline volatile MotorParam_t motor_param{};
 
-// 每个实例持有四轮的积分项，只由控制任务调用。
+struct MotorFeedback_t
+{
+    uint32_t last_ms{};  // 最近一次收到反馈的时间
+    int16_t real_rpm{};              // 电机实际转速
+    bool valid{};               // 是否收到过有效反馈
+};
+
+// 四个电机各自保留积分。
 class MotorSpeedLoop
 {
 public:
-    [[nodiscard]] MotorCurrents step(const MotorTargets& targets,
-                                     const MotorFeedback& feedback,
-                                     std::uint32_t now_ms,
-                                     float dt_s = 0.001f) noexcept;
-    void reset() noexcept { integral_ = {}; }
+    // 根据目标和反馈计算四个电机的电流指令，写入 currents。
+    void step(const MotorTargets_t& targets,
+              const MotorFeedback_t feedback[MOTOR_COUNT],
+              int16_t currents[MOTOR_COUNT],
+              uint32_t now_ms,
+              float dt_s = 0.001f);
+
+    // 清零四个电机的积分项。
+    void reset();
 
 private:
-    std::array<float, 4> integral_{};
+    float integral[MOTOR_COUNT]{};
 };
-} // namespace chassis
-
-#endif

@@ -50,10 +50,15 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
+    Core/Src/app_entry.cpp
+    Core/Src/chassis_task.cpp
     Core/Src/dbus_unpack.cpp
     Core/Src/dbus_provider.cpp
     Core/Src/can_bus.cpp
     Core/Src/gimbal_feedback.cpp
+    Core/Src/imu_bmi088.cpp
+    Core/Src/gyro_feedback.cpp
+    Core/Src/gyro_can.cpp
     Core/Src/chassis_ctrl.cpp
     Core/Src/chassis_mix.cpp
     Core/Src/chassis_motor.cpp

@@ -1,7 +1,6 @@
-#ifndef ROBOT_INPUT_H
-#define ROBOT_INPUT_H
+#pragma once
 
-#include <stdint.h>
+#include <cstdint>
 
 typedef enum
 {
@@ -23,17 +22,17 @@ typedef struct
     float move_y; //+1向左
     float move_z; //+1左转
     spin_mode_t spin_mode;
-    uint8_t enable;
+    std::uint8_t enable;
     // 1: use gimbal, 0: no use gimbal
-    uint8_t use_gimbal;
+    std::uint8_t use_gimbal;
     // 键鼠区
     float mouse_dx;
     float mouse_dy;
-    uint16_t mouse_buttons; // 鼠标左右键
-    uint16_t key_bits;
+    std::uint16_t mouse_buttons; // 鼠标左右键
+    std::uint16_t key_bits;
     // 控制源
     input_mode_t mode;
-    uint8_t mode_valid;
+    std::uint8_t mode_valid;
 } robot_input_t;
 
 // 按键宏定义
@@ -47,5 +46,3 @@ typedef struct
 #define KEY_E (1u << 7)
 #define MOUSE_L (1u << 0) // 与mouse_buttons配合
 #define MOUSE_R (1u << 1)
-
-#endif

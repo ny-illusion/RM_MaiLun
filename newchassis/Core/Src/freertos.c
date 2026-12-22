@@ -25,6 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "app_entry.h"
 
 /* USER CODE END Includes */
 
@@ -45,6 +46,17 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
+static const osThreadAttr_t imuTask_attributes = {
+  .name = "chassisImu",
+  .stack_size = 1536U,
+  .priority = osPriorityNormal,
+};
+
+static const osThreadAttr_t chassisTask_attributes = {
+  .name = "chassisCtrl",
+  .stack_size = 2048U,
+  .priority = osPriorityAboveNormal,
+};
 
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
@@ -95,7 +107,14 @@ void MX_FREERTOS_Init(void) {
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  /* add threads, ... */
+  if (osThreadNew(app_imu_task, NULL, &imuTask_attributes) == NULL)
+  {
+    Error_Handler();
+  }
+  if (osThreadNew(app_chassis_task, NULL, &chassisTask_attributes) == NULL)
+  {
+    Error_Handler();
+  }
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
