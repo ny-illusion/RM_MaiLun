@@ -18,6 +18,12 @@
 #define PITCH_LIMIT_MARGIN      24   // 距限位 48 到 24 个计数时逐步降幅，最后 24 个计数禁止继续靠近
 #define PITCH_RAD_PER_DEG       0.0174532925f  // 每度对应的弧度数，用于计算重力补偿
 
+static PitchPidGains pitch_pid = {
+    .kp = 450.0f,
+    .ki = 150.0f,
+    .kd = 30.0f,
+};
+
 typedef struct
 {
     uint32_t feedback_max_ms;  // 控制间隔和编码器反馈帧龄共用的上限，单位 ms

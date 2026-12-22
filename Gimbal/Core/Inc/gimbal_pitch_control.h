@@ -23,12 +23,6 @@ typedef struct
     float kd;  // 根据 IMU 俯仰角速度提供微分阻尼
 } PitchPidGains;
 
-static const PitchPidGains pitch_pid = {
-    .kp = 450.0f,
-    .ki = 150.0f,
-    .kd = 30.0f,
-};
-
 #define PITCH_ENCODER_MIN        4235U  // 实测前仰下限，编码器读数较小的一端
 #define PITCH_ENCODER_MAX        5735U  // 实测后仰上限，编码器读数较大的一端
 #define PITCH_MOTOR_SIGN         1      // 后仰时编码器和换轴后的 Pitch 均增大
