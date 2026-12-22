@@ -47,6 +47,18 @@ void app_chassis_task(void*)
             input.enable = 0U;
         }
 
+        #if defined(GPIOH)
+        const bool sd_enabled = input.enable != 0U;
+
+        // 绿灯
+        HAL_GPIO_WritePin(GPIOH, GPIO_PIN_11,
+                  sd_enabled ? GPIO_PIN_SET : GPIO_PIN_RESET);
+
+        // 红灯
+        HAL_GPIO_WritePin(GPIOH, GPIO_PIN_12,
+                  sd_enabled ? GPIO_PIN_RESET : GPIO_PIN_SET);
+        #endif
+
         // 3. 模式判断、坐标变换和麦轮解算。
         chassis_command_t command{};
         MotorTargets_t targets{};
