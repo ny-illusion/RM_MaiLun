@@ -18,16 +18,21 @@ static HAL_StatusTypeDef gyro_read(uint8_t reg, uint8_t data[3], uint16_t length
 
 bool imu_check()
 {
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);
+    HAL_Delay(IMU_POWER_ON_MS);
+    return imu_probe();
+}
+
+bool imu_probe()
+{
+    ++imu_debug.probe_attempts;
     imu_debug.ready = false;
     imu_debug.id = 0;
     imu_debug.range = 0xFFU;
     imu_debug.range_status = -1;
     imu_debug.read_status = -1;
     imu_debug.z_raw = 0;
-
-    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);
-    HAL_Delay(IMU_POWER_ON_MS);
 
     uint8_t data[3]{};
     imu_debug.id_status = gyro_read(0x00U, data, 2, IMU_PROBE_TIMEOUT_MS);

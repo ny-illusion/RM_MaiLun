@@ -61,15 +61,26 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef* spi, const uint8_t*
     return HAL_OK;
 }
 
-void can_bus_start() { assert(imu_debug.ready && gyro_high); }
+void can_bus_start() { assert(accel_high && gyro_high); }
 TickType_t xTaskGetTickCount() { return now_ms; }
-static unsigned cycles;
+static unsigned cycles, retry_waits;
 struct EndTask {};
 void vTaskDelayUntil(TickType_t* last_wake, TickType_t period)
 {
-    assert(period == 5 && *last_wake == now_ms && gyro_high);
+    assert(*last_wake == now_ms && gyro_high);
     *last_wake += period;
     now_ms = *last_wake;
+    if (period == IMU_RETRY_MS)
+    {
+        assert(!imu_debug.ready && imu_debug.read_status == -1);
+        ++retry_waits;
+        assert(retry_waits <= 3);
+        // 第一次重试仍读不到 ID，第二次量程不符，第三次恢复。
+        if (retry_waits == 2) { id = 0x0F; range = 1; }
+        if (retry_waits == 3) { range = 0; }
+        return;
+    }
+    assert(period == 5);
     if (--cycles == 0) throw EndTask{}; // 只在主机测试中退出任务循环。
 }
 static gyro_feedback_t run(unsigned count)
@@ -136,6 +147,24 @@ static void test_sensor()
     assert(imu_read_gyro_z(dps) && imu_debug.z_raw == -1);
 }
 
+static void test_cold_start()
+{
+    const uint32_t before = imu_debug.probe_attempts;
+    id = 0xFF;
+    app_init();
+    assert(!imu_debug.ready && gyro_high);
+    const uint32_t start = now_ms;
+    cycles = 1;
+    raw = 0;
+    try { app_imu_task(nullptr); } catch (EndTask&) {}
+    assert(retry_waits == 3 && imu_debug.probe_attempts == before + 4);
+    assert(now_ms - start == 3 * IMU_RETRY_MS + IMU_SAMPLE_MS);
+    assert(imu_debug.ready && imu_debug.read_status == HAL_OK && gyro_high);
+    gyro_feedback_t sample{};
+    gyro_feedback_get(&sample);
+    assert(!sample.valid && !gyro_can_send(sample)); // 校零期间禁止发布
+}
+
 static void test_feedback()
 {
     raw = 16;
@@ -195,6 +224,7 @@ static void test_can()
 int main()
 {
     test_sensor();
+    test_cold_start();
     test_feedback();
     test_can();
     std::puts("PASS: BMI088 probe, SPI, 5 ms task, bias, rad/s, CAN1 0x303");

@@ -16,8 +16,8 @@
 #define FRICTION_ESC_MIN_US    1040U  // 电调接收的最小脉宽，单位 µs
 #define FRICTION_ESC_MAX_US    1960U  // 电调接收的最大脉宽，单位 µs
 #define FRICTION_STOP_US       1040U  // 两轮共用的停车脉宽，单位 µs
-#define FRICTION_LEFT_RUN_US   1140U  // 左轮试转脉宽，单位 µs
-#define FRICTION_RIGHT_RUN_US  1140U  // 右轮试转脉宽，单位 µs
+#define FRICTION_LEFT_RUN_US   1960U  // 左轮试转脉宽，单位 µs
+#define FRICTION_RIGHT_RUN_US  1960U  // 右轮试转脉宽，单位 µs
 
 void gimbal_friction_wheels_start(void);  // 项目函数，开启双路 PWM 并输出停车脉宽
 void gimbal_friction_wheels_update(bool enabled);  // 项目函数，按有效的 SD 开关状态更新双轮脉宽

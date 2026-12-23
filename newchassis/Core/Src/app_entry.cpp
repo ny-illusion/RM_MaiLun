@@ -14,6 +14,14 @@ void app_init(void)
 void app_imu_task(void*)
 {
     TickType_t last_wake = xTaskGetTickCount();
+    // 上电首探失败时只让 IMU 任务等待，校零完成前底盘保持失能。
+    while (!imu_debug.ready)
+    {
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(IMU_RETRY_MS));
+        imu_probe();
+        last_wake = xTaskGetTickCount();  // SPI 超时后也不补跑丢失的采样周期
+    }
+
     for (;;)
     {
         float dps{};
