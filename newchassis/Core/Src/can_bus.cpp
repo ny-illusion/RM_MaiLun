@@ -8,7 +8,7 @@
 #include <cstdint>
 
 #define YAW_ENCODER_COUNTS 8192U
-#define YAW_ENCODER_ZERO 3000
+#define YAW_ENCODER_ZERO 2900
 
 #define YAW_FEEDBACK_CAN_ID 0x20AU
 #define CAN2_FIRST_FILTER_BANK 14U

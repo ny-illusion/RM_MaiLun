@@ -6,10 +6,10 @@
 // 四个底盘电机共用的速度 PI 参数
 struct MotorParam_t
 {
-    float KP{5.0f};                   // 比例系数
+    float KP{7.0f};                   // 比例系数
     float KI{20.0f};                  // 积分系数，设为 0 时清除积分
-    float PidLimit{8000.0f};          // 积分项限幅
-    float CurrentLimit{4000.0f};      // 电调电流指令限幅
+    float PidLimit{1500.0f};          // 积分项限幅
+    float CurrentLimit{8000.0f};      // 电调电流指令限幅
     uint32_t FeedbackTimeout{20U};    // 电机反馈超时，ms
 };
 

@@ -19,6 +19,15 @@ float chassis_wrap_angle(float angle)
     return angle;
 }
 
+struct FollowDampState_t
+{
+    bool has_last;
+    std::uint32_t last_ms;
+    float last_yaw;
+};
+static FollowDampState_t follow_damp{};
+static void follow_damp_reset() { follow_damp = FollowDampState_t{}; }
+
 void chassis_ctrl_step(const robot_input_t* input,
                        const gimbal_feedback_t* feedback,
                        std::uint32_t now_ms,
@@ -27,7 +36,7 @@ void chassis_ctrl_step(const robot_input_t* input,
     float yaw = 0.0f;
 
     *command = chassis_command_t{};
-    if (input->enable == 0U) {return;}
+    if (input->enable == 0U) {follow_damp_reset(); return;}
     if (!std::isfinite(input->move_x) || !std::isfinite(input->move_y)) {return;}
 
     const float speed_max = speed_param.vx_mps_max;
@@ -52,10 +61,11 @@ void chassis_ctrl_step(const robot_input_t* input,
         if(input->use_gimbal != 0U)
         {
             const float kp = follow_param.follow_kp;
+            const float kd = follow_param.follow_kd;
             const float limit = follow_param.follow_max;
             const float deadband = follow_param.follow_deadband_rad;
             const float taper = follow_param.follow_taper_rad;
-            if (!valid_param(kp) || !valid_param(limit) ||
+            if (!valid_param(kp) || !valid_param(kd) || !valid_param(limit) ||
                 !valid_param(deadband) || !valid_param(taper))
             {
                 return;
@@ -74,12 +84,24 @@ void chassis_ctrl_step(const robot_input_t* input,
                     turn_error *= outside_deadband / taper;
                 }
 
-                command->wz_radps = std::clamp(kp * turn_error, -limit, limit);
+                float damp = 0.0f;
+                if (follow_damp.has_last && now_ms > follow_damp.last_ms)
+                {
+                    const float dyaw = chassis_wrap_angle(yaw - follow_damp.last_yaw);
+                    const float fdt = (float)(now_ms - follow_damp.last_ms) * 0.001f;
+                    damp = kd * dyaw / fdt;
+                }
+                follow_damp.has_last = true;
+                follow_damp.last_ms = now_ms;
+                follow_damp.last_yaw = yaw;
+
+                command->wz_radps = std::clamp(kp * turn_error + damp, -limit, limit);
             }
         }
         else
         {
             command->mode = CHASSIS_NO_GIMBAL;
+            follow_damp_reset();
         }
 
         break;
@@ -90,6 +112,7 @@ void chassis_ctrl_step(const robot_input_t* input,
         if (!valid_param(spin)) {return;}
         command->mode = CHASSIS_SPIN;
         command->wz_radps = spin;
+        follow_damp_reset();
         break;
     }
 

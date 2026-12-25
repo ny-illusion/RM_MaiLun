@@ -31,7 +31,7 @@ static const YawStickConfig yaw_stick = {
     .center = 1024.0f,
     .half_range = 671.0f,
     .deadband = 0.05f,
-    .max_rpm = 50.0f,
+    .max_rpm = 35.0f,
 };
 
 typedef struct
