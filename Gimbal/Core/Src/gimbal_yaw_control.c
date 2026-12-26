@@ -52,7 +52,7 @@ typedef struct
 } YawRateConfig;
 
 static YawRateConfig yaw_rate = {
-    .kp = 10.0f,
+    .kp = 5.0f,
     .trim_max_rpm = 20.0f,
 };
 

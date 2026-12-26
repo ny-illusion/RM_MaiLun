@@ -22,7 +22,7 @@ static const struct
     float ki;              // 运行时补偿负载引起的转速偏差
     float current_limit;   // 运行与制动共用的电流限幅，5000 对应 5 A
     int16_t stop_band_rpm; // 转速绝对值不超过此值时撤去制动电流
-} speed_control = { .run_rpm = -1500.0f, .kp = 4.0f, .ki = 3.0f,
+} speed_control = { .run_rpm = -2500.0f, .kp = 4.0f, .ki = 3.0f,
                     .current_limit = 5000.0f, .stop_band_rpm = 12 };
 
 static volatile struct
