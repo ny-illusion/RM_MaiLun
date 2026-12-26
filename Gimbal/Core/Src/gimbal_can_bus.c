@@ -23,7 +23,7 @@
 #define CAN2_FIRST_FILTER_BANK 14U  // 共享过滤器中 0～13 属于 CAN1，14～27 属于 CAN2
 
 volatile PitchMotorFeedback pitch_motor_feedback;
-static volatile YawFeedback yaw_feedback;
+volatile YawFeedback yaw_feedback;
 volatile int16_t pitch_can_voltage;  // 最近成功写入 CAN 发送邮箱的电压给定
 
 static HAL_StatusTypeDef configure_rx_filter(CAN_HandleTypeDef *hcan,

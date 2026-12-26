@@ -35,6 +35,9 @@ typedef struct
     bool gyro_received;
 } YawFeedback;
 
+// CAN1 中断写入的最新一帧：rpm 是 Yaw 电机实际转速，chassis_rpm 是底盘上报的角速度换算值。
+extern volatile YawFeedback yaw_feedback;
+
 void gimbal_can_start(void);  // 启动 CAN1、CAN2 和各自的接收中断
 void gimbal_can_read_yaw(YawFeedback *feedback);
 bool gimbal_can_read_pitch(PitchMotorFeedback *feedback);  // 项目函数，复制最近一帧反馈，首次收帧前返回 false

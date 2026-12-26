@@ -1,4 +1,5 @@
 #include "chassis_ctrl.hpp"
+#include "chassis_debug.hpp"
 #include "chassis_config.hpp"
 #include "chassis_types.hpp"
 #include <algorithm>
@@ -33,7 +34,16 @@ void chassis_ctrl_step(const robot_input_t* input,
                        std::uint32_t now_ms,
                        chassis_command_t* command)
 {
-    float yaw = 0.0f;
+    ++dbg_ctrl_cycle;
+
+    // 下面的 dbg_ 变量就是原来的局部变量 yaw、vx、vy、turn_error、damp。
+    // 每个周期先清零再使用，任何提前返回都不会留下上一个周期的旧值。
+    dbg_vx_world = 0.0f;
+    dbg_vy_world = 0.0f;
+    dbg_yaw_rel = 0.0f;
+    dbg_turn_error = 0.0f;
+    dbg_follow_damp = 0.0f;
+    volatile float& yaw = dbg_yaw_rel;
 
     *command = chassis_command_t{};
     if (input->enable == 0U) {follow_damp_reset(); return;}
@@ -41,8 +51,8 @@ void chassis_ctrl_step(const robot_input_t* input,
 
     const float speed_max = speed_param.vx_mps_max;
     if (!valid_param(speed_max)) {return;}
-    const float vx = input->move_x * speed_max;
-    const float vy = input->move_y * speed_max;
+    dbg_vx_world = input->move_x * speed_max;
+    dbg_vy_world = input->move_y * speed_max;
 
     if (input->use_gimbal != 0U)
     {
@@ -76,26 +86,25 @@ void chassis_ctrl_step(const robot_input_t* input,
 
             if(outside_deadband > 0.0f)
             {
-                float turn_error = stick_centered ? std::copysign(outside_deadband, yaw) : yaw;
+                dbg_turn_error = stick_centered ? std::copysign(outside_deadband, yaw) : yaw;
 
                 if(stick_centered && input->move_x == 0.0f && input->move_y == 0.0f &&
                     outside_deadband < taper)
                 {
-                    turn_error *= outside_deadband / taper;
+                    dbg_turn_error *= outside_deadband / taper;
                 }
 
-                float damp = 0.0f;
                 if (follow_damp.has_last && now_ms > follow_damp.last_ms)
                 {
                     const float dyaw = chassis_wrap_angle(yaw - follow_damp.last_yaw);
                     const float fdt = (float)(now_ms - follow_damp.last_ms) * 0.001f;
-                    damp = kd * dyaw / fdt;
+                    dbg_follow_damp = kd * dyaw / fdt;
                 }
                 follow_damp.has_last = true;
                 follow_damp.last_ms = now_ms;
                 follow_damp.last_yaw = yaw;
 
-                command->wz_radps = std::clamp(kp * turn_error + damp, -limit, limit);
+                command->wz_radps = std::clamp(kp * dbg_turn_error + dbg_follow_damp, -limit, limit);
             }
         }
         else
@@ -122,6 +131,6 @@ void chassis_ctrl_step(const robot_input_t* input,
 
     const float cos_yaw = std::cos(yaw);
     const float sin_yaw = std::sin(yaw);
-    command->vx_mps = vx * cos_yaw - vy * sin_yaw;
-    command->vy_mps = vx * sin_yaw + vy * cos_yaw;
+    command->vx_mps = dbg_vx_world * cos_yaw - dbg_vy_world * sin_yaw;
+    command->vy_mps = dbg_vx_world * sin_yaw + dbg_vy_world * cos_yaw;
 }

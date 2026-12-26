@@ -39,3 +39,9 @@ public:
 private:
     float integral[MOTOR_COUNT]{};
 };
+
+// 控制任务实际使用的速度环对象，四个电机的积分项在 chassis_speed_loop.integral[0..3]。
+extern MotorSpeedLoop chassis_speed_loop;
+
+// 速度环观测值：目标转速 - 实际转速，单位 rpm，顺序同 MotorTargets_t::rpm。
+inline volatile float dbg_motor_error_rpm[MOTOR_COUNT]{};

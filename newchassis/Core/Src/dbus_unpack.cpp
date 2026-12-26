@@ -6,7 +6,7 @@ std::uint32_t HAL_GetTick(void);
 #include "main.h"
 #endif
 
-static volatile dbus_snapshot_t snap;
+volatile dbus_snapshot_t dbus_remote_raw;
 
 void dbus_unpack_rx(const std::uint8_t data[8])
 {
@@ -21,14 +21,14 @@ void dbus_unpack_rx(const std::uint8_t data[8])
 
     for (i = 0U; i < sizeof(ch_chassis); i++)
     {
-        snap.ch_sbus[ch_chassis[i]] = static_cast<std::uint16_t>((packed >> (11U * i)) & 0x7FFU);
+        dbus_remote_raw.ch_sbus[ch_chassis[i]] = static_cast<std::uint16_t>((packed >> (11U * i)) & 0x7FFU);
     }
 
-    snap.valid = 1U;
-    snap.sbus_lost = static_cast<std::uint8_t>((data[7] & 0x01U) == 0U);
-    snap.yaw_ready = static_cast<std::uint8_t>((data[7] & 0x02U) == 0U);
-    snap.last_ms = HAL_GetTick();
-    snap.frame_count++;
+    dbus_remote_raw.valid = 1U;
+    dbus_remote_raw.sbus_lost = static_cast<std::uint8_t>((data[7] & 0x01U) == 0U);
+    dbus_remote_raw.yaw_ready = static_cast<std::uint8_t>((data[7] & 0x02U) == 0U);
+    dbus_remote_raw.last_ms = HAL_GetTick();
+    dbus_remote_raw.frame_count++;
 }
 
 void dbus_unpack_copy(dbus_snapshot_t* out)
@@ -40,13 +40,13 @@ void dbus_unpack_copy(dbus_snapshot_t* out)
     // Keep all volatile reads in one critical section for a consistent CAN frame.
     for (unsigned i = 0; i < SBUS_CHANNEL_COUNT; ++i)
     {
-        out->ch_sbus[i] = snap.ch_sbus[i];
+        out->ch_sbus[i] = dbus_remote_raw.ch_sbus[i];
     }
-    out->last_ms = snap.last_ms;
-    out->frame_count = snap.frame_count;
-    out->valid = snap.valid;
-    out->sbus_lost = snap.sbus_lost;
-    out->yaw_ready = snap.yaw_ready;
+    out->last_ms = dbus_remote_raw.last_ms;
+    out->frame_count = dbus_remote_raw.frame_count;
+    out->valid = dbus_remote_raw.valid;
+    out->sbus_lost = dbus_remote_raw.sbus_lost;
+    out->yaw_ready = dbus_remote_raw.yaw_ready;
 #if !defined(DBUS_UNPACK_HOST_TEST)
     __set_PRIMASK(saved);
 #endif

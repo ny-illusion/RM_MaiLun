@@ -1,5 +1,6 @@
 #include "app_entry.h"
 #include "chassis_config.hpp"
+#include "chassis_debug.hpp"
 #include "chassis_ctrl.hpp"
 #include "chassis_mix.hpp"
 #include "dbus_provider.hpp"
@@ -38,7 +39,8 @@ void app_chassis_task(void*)
         const uint32_t now_ms = HAL_GetTick();
 
         // 2. 遥控失联、校零未完成、反馈过期或云台未就绪时失能。
-        robot_input_t input{};
+        // 这三个变量定义成全局，调试器可以边运行边看。
+        robot_input_t& input = chassis_input;
         dbus_provider_read(&input, remote, now_ms);
         if (!gyro.valid || !std::isfinite(gyro.wz_gyro_radps) ||
             now_ms - gyro.last_update_ms > GYRO_TIMEOUT_MS || !remote.yaw_ready ||
@@ -60,8 +62,8 @@ void app_chassis_task(void*)
         #endif
 
         // 3. 模式判断、坐标变换和麦轮解算。
-        chassis_command_t command{};
-        MotorTargets_t targets{};
+        chassis_command_t& command = chassis_command;
+        MotorTargets_t& targets = chassis_targets;
         chassis_ctrl_step(&input, &gimbal, now_ms, &command);
         const float rpm_limit = speed_param.motor_rpm_max;
         if (rpm_limit != config.motor_rpm_max)

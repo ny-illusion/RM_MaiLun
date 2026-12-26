@@ -63,7 +63,8 @@ void MotorSpeedLoop::step(const MotorTargets_t& targets,
 
     for (int i = 0; i < MOTOR_COUNT; ++i)
     {
-        const float error = targets.rpm[i] - feedback[i].real_rpm;
+        dbg_motor_error_rpm[i] = targets.rpm[i] - feedback[i].real_rpm;
+        const float error = dbg_motor_error_rpm[i];
         const float p = kp * error;
         // 在线调低积分限幅时，即使正在限流也要限制已有的积分。
         integral[i] = std::clamp(integral[i], -pid_limit, pid_limit);
