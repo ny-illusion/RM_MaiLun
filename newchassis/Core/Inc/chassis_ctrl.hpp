@@ -7,8 +7,8 @@
 // 底盘跟随云台
 struct FollowParam_t
 {
-    float follow_kp{35.0f};             // 跟随比例系数
-    float follow_kd{0.8f};                  // 跟随微分阻尼，按实测调整
+    float follow_kp{20.0f};             // 跟随比例系数
+    float follow_kd{0.6f};                  // 跟随微分阻尼，按实测调整
     float follow_max{7.0f};            // 跟随角速度上限，rad/s
     float follow_deadband_rad{0.05235988f};  // 跟随死区，约 3°
     float follow_taper_rad{0.040f};          // 停车时死区外的减速范围，约 4°
