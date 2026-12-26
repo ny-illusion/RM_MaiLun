@@ -51,9 +51,9 @@ typedef struct
     float trim_max_rpm;  // 修正量的幅值上限
 } YawRateConfig;
 
-static const YawRateConfig yaw_rate = {
-    .kp = 0.25f,
-    .trim_max_rpm = 10.0f,
+static YawRateConfig yaw_rate = {
+    .kp = 10.0f,
+    .trim_max_rpm = 20.0f,
 };
 
 typedef struct
