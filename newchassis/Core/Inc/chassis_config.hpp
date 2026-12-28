@@ -10,7 +10,7 @@
 struct SpeedParam_t
 {
     float vx_mps_max{5.5404945f};     // 前后、左右满杆速度，m/s
-    float wz_radps_max{5.1942136f};   // 小陀螺角速度，rad/s
+    float wz_radps_max{7.5f};   // 小陀螺角速度，rad/s
     float motor_rpm_max{8000.0f};     // 单个电机转子转速上限，rpm
 };
 
