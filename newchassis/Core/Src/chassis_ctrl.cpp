@@ -25,6 +25,7 @@ struct FollowDampState_t
     bool has_last;
     std::uint32_t last_ms;
     float last_yaw;
+    bool spin_return;
 };
 static FollowDampState_t follow_damp{};
 static void follow_damp_reset() { follow_damp = FollowDampState_t{}; }
@@ -82,11 +83,23 @@ void chassis_ctrl_step(const robot_input_t* input,
             }
             const bool stick_centered = (input->move_z == 0.0f);
             command->mode = CHASSIS_FOLLOW_GIMBAL;
-            const float outside_deadband = std::fabs(yaw) - deadband;
+
+            // 自旋退出后沿原方向回正；玩家接管或已回到死区（对齐完成）才退出顺向模式。
+            if (follow_damp.spin_return &&
+                (!stick_centered || input->move_x != 0.0f || input->move_y != 0.0f ||
+                 std::fabs(yaw) <= deadband))
+            {
+                follow_damp.spin_return = false;
+            }
+            // 顺向剩余角映射到 [0, 2π)，恒正，指令方向与原自旋一致。
+            const float err = follow_damp.spin_return
+                              ? (yaw < 0.0f ? yaw + CHASSIS_TWO_PI_F : yaw)
+                              : yaw;
+            const float outside_deadband = std::fabs(err) - deadband;
 
             if(outside_deadband > 0.0f)
             {
-                dbg_turn_error = stick_centered ? std::copysign(outside_deadband, yaw) : yaw;
+                dbg_turn_error = stick_centered ? std::copysign(outside_deadband, err) : err;
 
                 if(stick_centered && input->move_x == 0.0f && input->move_y == 0.0f &&
                     outside_deadband < taper)
@@ -122,6 +135,7 @@ void chassis_ctrl_step(const robot_input_t* input,
         command->mode = CHASSIS_SPIN;
         command->wz_radps = spin;
         follow_damp_reset();
+        follow_damp.spin_return = true;
         break;
     }
 
